@@ -31,7 +31,7 @@ public class PagamentoAsaas {
 
     private LocalDate dataVencimento;
 
-    private LocalDateTime dataPagamento;
+    private LocalDate dataPagamento;
 
     @Enumerated(EnumType.STRING)
     private StatusPagamento statusPagamento;

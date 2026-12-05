@@ -61,6 +61,12 @@ public class Usuario implements UserDetails {
     @Column(name = "id_usuario")
     private Long id;
 
+    @Column(unique = true)
+    private String cpfCnpj;
+
+    @Column(unique = true)
+    private String asaasCustomerId;
+
     @NotBlank(message = "Nome obrigatório!")
     private String nome;
 
@@ -72,6 +78,7 @@ public class Usuario implements UserDetails {
     @Column(unique = true, nullable = false)
     private String matricula;
 
+    @NotBlank(message = "Senha obrigatória!")
     private String senha;
 
     @Enumerated(EnumType.STRING)

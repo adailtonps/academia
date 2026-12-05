@@ -4,7 +4,9 @@ package com.academia.controller;
 import com.academia.domain.Usuario;
 import com.academia.dto.CadastroPlanoDto;
 import com.academia.dto.CadastroPlanoResponseDto;
+import com.academia.dto.ClienteRequestDto;
 import com.academia.dto.MensageReturnDto;
+import com.academia.enums.TipoPagamento;
 import com.academia.repository.PlanoRepository;
 import com.academia.service.PlanoService;
 import lombok.RequiredArgsConstructor;
@@ -13,10 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequiredArgsConstructor
@@ -24,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlanoController {
     private final PlanoService planoService;
 
-    @PostMapping
+    @PostMapping("/cadastro")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CadastroPlanoResponseDto> cadastrarPlano(@RequestBody CadastroPlanoDto cadastroPlanoDto,
                                                                    @AuthenticationPrincipal Usuario adminLogado){
@@ -32,11 +31,12 @@ public class PlanoController {
         return ResponseEntity.status(HttpStatus.CREATED).body(planoCadastrado);
     }
 
-    @PostMapping("/assinatura")
+    @PostMapping("/assinatura/{idPlano}")
     @PreAuthorize("hasRole('USER')")
-    public MensageReturnDto escolherPlano(@RequestBody Long idPlano,
+    public MensageReturnDto escolherPlano(@PathVariable Long idPlano, @RequestBody ClienteRequestDto clienteRequestDto,
+                                          @RequestParam TipoPagamento tipoPagamento,
                                           @AuthenticationPrincipal Usuario userLogado){
-        planoService.escolherPlano(idPlano, userLogado);
-        return new MensageReturnDto("Seu pedido foi escolhido, efetue o pagamento!");
+        planoService.escolherPlano(idPlano, userLogado, clienteRequestDto, tipoPagamento);
+        return new MensageReturnDto("Seu plano foi escolhido, efetue o pagamento!");
     }
 }

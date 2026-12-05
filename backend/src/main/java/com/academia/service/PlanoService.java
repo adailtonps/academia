@@ -3,10 +3,9 @@ package com.academia.service;
 import com.academia.domain.Assinatura;
 import com.academia.domain.Plano;
 import com.academia.domain.Usuario;
-import com.academia.dto.CadastroPlanoDto;
-import com.academia.dto.CadastroPlanoResponseDto;
-import com.academia.dto.MensageReturnDto;
+import com.academia.dto.*;
 import com.academia.enums.StatusAssinatura;
+import com.academia.enums.TipoPagamento;
 import com.academia.enums.TipoPlano;
 import com.academia.exception.RegraNegocioException;
 import com.academia.exception.UserNaoEncontradoException;
@@ -17,8 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.annotation.Scheduled;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -28,38 +26,44 @@ public class PlanoService {
     private final PlanoRepository planoRepository;
     private final UsuarioRepository usuarioRepository;
     private final AssinaturaRepository assinaturaRepository;
+    private final AsaasService asaasService;
 
-    public CadastroPlanoResponseDto cadastrarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario usuario){
+    public CadastroPlanoResponseDto cadastrarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario usuario) {
+        existeOuNaoAdministrador(usuario);
+
+        existeOuNaoPlano(cadastroPlanoDto);
+
+        return criarPlano(cadastroPlanoDto, usuario);
+    }
+
+    private void existeOuNaoAdministrador(Usuario usuario) {
         Usuario admin = usuarioRepository.findById(usuario.getId()).
-                orElseThrow(() -> new UserNaoEncontradoException("Administrador não encontrado!"));
+                orElseThrow(() -> new UserNaoEncontradoException("Administrador não encontrado"));
+    }
 
+    private void existeOuNaoPlano(CadastroPlanoDto cadastroPlanoDto) {
         if (planoRepository.existsByNomePlanoAndValorPlanoAndDuracaoEmDiasAndPossuiPersonal(
-                cadastroPlanoDto.getNomePlano(),
+                cadastroPlanoDto.getNome(),
                 cadastroPlanoDto.getValorPlano(),
                 cadastroPlanoDto.getDuracaoEmDias(),
-                cadastroPlanoDto.isPossuiPersonal())){
+                cadastroPlanoDto.isPossuiPersonal())) {
             throw new RegraNegocioException("Um plano igual a este já foi cadastrado!");
+        }
+    }
 
-        } else {
-            Plano plano = new Plano();
-            plano.setAdmin(admin);
-            plano.setNomePlano(cadastroPlanoDto.getNomePlano().toUpperCase());
-            plano.setDescricao(cadastroPlanoDto.getDescricao().toUpperCase());
-            plano.setValorPlano(cadastroPlanoDto.getValorPlano());
-            plano.setTipoPlano(cadastroPlanoDto.getTipoPlano());
+    private CadastroPlanoResponseDto criarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario admin) {
+        Plano plano = new Plano();
+        plano.setAdmin(admin);
+        plano.setNomePlano(cadastroPlanoDto.getNome().toUpperCase());
+        plano.setDescricao(cadastroPlanoDto.getDescricao().toUpperCase());
+        plano.setValorPlano(cadastroPlanoDto.getValorPlano());
+        plano.setTipoPlano(cadastroPlanoDto.getTipoPlano());
+        duracaoEmDiasDoPlano(cadastroPlanoDto);
+        plano.setDuracaoEmDias(cadastroPlanoDto.getDuracaoEmDias());
 
-            if(cadastroPlanoDto.getTipoPlano().equals(TipoPlano.MENSAL)){
-                plano.setDuracaoEmDias(30);
-            } else if(cadastroPlanoDto.getTipoPlano().equals(TipoPlano.TRIMESTRAL)){
-                plano.setDuracaoEmDias(90);
-            } else if(cadastroPlanoDto.getTipoPlano().equals(TipoPlano.ANUAL)) {
-                plano.setDuracaoEmDias(365);
-            } else {
-                throw new RegraNegocioException("Tipo de plano indisponível, selecione MENSAL, TRIMESTRAL OU ANUAL!");
-            }
-            plano.setStatusPlano(cadastroPlanoDto.getStatusPlano());
-            plano.setPossuiPersonal(cadastroPlanoDto.isPossuiPersonal());
-            Plano planoCadastrado = planoRepository.save(plano);
+        plano.setStatusPlano(cadastroPlanoDto.getStatusPlano());
+        plano.setPossuiPersonal(cadastroPlanoDto.isPossuiPersonal());
+        Plano planoCadastrado = planoRepository.save(plano);
 
         return new CadastroPlanoResponseDto(
                 planoCadastrado.getNomePlano(),
@@ -71,50 +75,103 @@ public class PlanoService {
                 planoCadastrado.isPossuiPersonal()
         );
     }
+
+    private void duracaoEmDiasDoPlano(CadastroPlanoDto cadastroPlanoDto) {
+        switch (cadastroPlanoDto.getTipoPlano()) {
+            case TipoPlano.MENSAL:
+                cadastroPlanoDto.setDuracaoEmDias(30);
+                break;
+            case TipoPlano.TRIMESTRAL:
+                cadastroPlanoDto.setDuracaoEmDias(90);
+                break;
+            case TipoPlano.ANUAL:
+                cadastroPlanoDto.setDuracaoEmDias(365);
+                break;
+        }
     }
 
-    public void escolherPlano(Long idPlano, Usuario usuario){
-        Plano existePlano = planoRepository.findById(idPlano)
-                .orElseThrow(() -> new RegraNegocioException("Plano não encontrado!"));
+    public void escolherPlano(Long idPlano, Usuario usuario, ClienteRequestDto clienteRequestDto, TipoPagamento tipoPagamento) {
+        Plano plano = buscarPlanoOuFalhar(idPlano);
+        validarElegibilidadeDaAssinatura(usuario);
 
-        if(assinaturaRepository.existsByUsuario_IdAndStatusAssinatura(
-                usuario.getId(), StatusAssinatura.PENDENTE))
-        {
+        Assinatura assinaturaLocal = criarAssinaturaLocal(usuario, plano,tipoPagamento);//PRECISA MUDAR: PLANO CRIANDO ASSINATURA
+
+        validarOuAtualizarCpfCnpj(usuario, clienteRequestDto.cpfCnpj());
+
+        asaasService.criarClienteSeNecessario(usuario, clienteRequestDto);
+        asaasService.criarAssinaturaAsaas(usuario,assinaturaLocal, tipoPagamento);
+
+        PagamentoResponseDto pagamentoPrimeiro = asaasService.buscarPagamentoDaAssinaturaPorId(assinaturaLocal.getAsaasSubscriptionId());
+
+        if(pagamentoPrimeiro != null) {
+            asaasService.converterDadosParaAssinaturaLocal(pagamentoPrimeiro, assinaturaLocal);
+        }
+    }
+
+    private Plano buscarPlanoOuFalhar(Long idPlano){
+        Plano plano = planoRepository.findById(idPlano)
+                .orElseThrow(() -> new RegraNegocioException("Plano não encontrado!"));
+        return plano;
+    }
+
+    private void validarElegibilidadeDaAssinatura(Usuario usuario){
+        if (assinaturaRepository.existsByUsuario_IdAndStatusAssinatura(usuario.getId(), StatusAssinatura.PENDENTE)) {
             throw new RegraNegocioException("Você já tem um pagamento de assinatura pendente!");
         }
-
-        if(assinaturaRepository.existsByUsuario_IdAndStatusAssinatura
-                (usuario.getId(), StatusAssinatura.ATIVA))
-        {
-            throw new RegraNegocioException("Você já possui uma assinatura ativa.");
-        } else {
-            Assinatura assinatura = new Assinatura();
-            assinatura.setUsuario(usuario);
-            assinatura.setPlano(existePlano);
-            assinatura.setDataInicio(null);
-            assinatura.setDataVencimento(null);
-            assinatura.setValorAssinatura(existePlano.getValorPlano());
-            assinatura.setStatusAssinatura(StatusAssinatura.PENDENTE);
-
-            LocalDateTime dataHoraAgora = LocalDateTime.now();
-
-            assinatura.setDataLimitePagamento(dataHoraAgora.plusMinutes(30));
-            assinaturaRepository.save(assinatura);
+        if (assinaturaRepository.existsByUsuario_IdAndStatusAssinatura(usuario.getId(), StatusAssinatura.ATIVA)) {
+            throw new RegraNegocioException("Você já tem uma assinatura ativa!");
         }
     }
+
+    private void validarOuAtualizarCpfCnpj(Usuario usuario, String cpfCnpj){
+        if (usuario.getCpfCnpj() != null &&
+                !usuario.getCpfCnpj().equals(cpfCnpj)) {
+            throw new RegraNegocioException(
+                    "O CPF/CNPJ inválido."
+            );
+    }
+        if (usuario.getCpfCnpj() == null) {
+            usuario.setCpfCnpj(cpfCnpj.trim());
+        }
+    }
+
+
+        //CRIAÇÃO DA ASSINATURA DENTRO DA CLASSE DE PLANO SERVICE: ALTERAR
+        private Assinatura criarAssinaturaLocal(Usuario usuario, Plano plano, TipoPagamento tipoPagamento){
+
+        Assinatura assinatura = new Assinatura();
+        assinatura.setUsuario(usuario);
+        assinatura.setPlano(plano);
+        assinatura.setDataInicio(null);
+        assinatura.setDataVencimento(null);
+        assinatura.setValorAssinatura(plano.getValorPlano());
+        assinatura.setTipoPagamento(tipoPagamento);
+        assinatura.setTipoAssinatura(plano.getTipoPlano());
+        assinatura.setDescricao(plano.getDescricao());
+        assinatura.setStatusAssinatura(StatusAssinatura.PENDENTE);
+
+        LocalDateTime dataHoraAgora = LocalDateTime.now();
+
+        assinatura.setDataLimitePagamento(dataHoraAgora.plusMinutes(30));
+
+        return assinatura;
+    }
+
+
 
     @Transactional
     @Scheduled(fixedRate = 60000)
-    public void AssinaturaSchedelur(){
+    public void verificarAssinaturaPendentes() {
         LocalDateTime dataHoraAgora = LocalDateTime.now();
         List<Assinatura> assinaturasPendentes = assinaturaRepository.findByStatusAssinaturaAndDataLimitePagamentoBefore(
                 StatusAssinatura.PENDENTE,
                 dataHoraAgora
         );
 
-        for(Assinatura assinatura : assinaturasPendentes){
+        for (Assinatura assinatura : assinaturasPendentes) {
             assinatura.setStatusAssinatura(StatusAssinatura.EXPIRADA);
             assinaturaRepository.save(assinatura);
         }
     }
+
 }

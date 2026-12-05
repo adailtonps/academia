@@ -1,10 +1,7 @@
 package com.academia.dto;
 
-import com.academia.domain.Assinatura;
-import com.academia.domain.Usuario;
 import com.academia.enums.StatusPlano;
 import com.academia.enums.TipoPlano;
-import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -13,15 +10,15 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 @Getter
 @Setter
 @AllArgsConstructor
 @NoArgsConstructor
-public class CadastroPlanoDto {
+public class
+CadastroPlanoDto {
     @NotBlank(message = "Nome do plano obrigatório!")
-    private String nomePlano;
+    private String nome;
 
     @NotBlank(message = "Descrição do plano obrigatória!")
     private String descricao;

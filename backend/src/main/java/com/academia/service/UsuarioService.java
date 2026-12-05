@@ -69,6 +69,7 @@ public class UsuarioService {
         usuario.setMatricula(gerarMatriculaUnica());
         usuario.setRole(Role.ROLE_USER);
         usuario.setStatus_user(StatusUsuario.ATIVADO);
+        usuario.setAsaasCustomerId(null);
 
         Usuario usuarioCadastrado =  usuarioRepository.save(usuario);
         senhaSeguranca(usuarioCadastrado.getSenha());

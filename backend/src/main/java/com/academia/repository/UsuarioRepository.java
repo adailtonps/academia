@@ -9,6 +9,5 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     boolean existsByMatricula(String matricula);
     boolean existsByEmail(String email);
 
-    boolean findByMatricula(String matricula);
     Optional<Usuario> findByEmail(String email);
 }

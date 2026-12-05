@@ -1,6 +1,8 @@
 package com.academia.domain;
 
 import com.academia.enums.StatusAssinatura;
+import com.academia.enums.TipoPagamento;
+import com.academia.enums.TipoPlano;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -32,13 +34,21 @@ public class Assinatura {
 
     private BigDecimal valorAssinatura;
 
-    private LocalDateTime dataInicio;
-    private LocalDateTime dataVencimento;
-    private LocalDateTime dataCancelamento;
+    private LocalDate dataInicio;
+    private LocalDate dataVencimento;
+    private LocalDate dataCancelamento;
     private LocalDateTime dataLimitePagamento;
 
     @Enumerated(EnumType.STRING)
     private StatusAssinatura statusAssinatura;
+
+    @Enumerated(EnumType.STRING)
+    private TipoPagamento tipoPagamento;
+
+    private String descricao;
+
+    @Enumerated(EnumType.STRING)
+    private TipoPlano tipoAssinatura;
 
     private String asaasSubscriptionId;
 
