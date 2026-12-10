@@ -5,6 +5,7 @@ import com.academia.domain.Plano;
 import com.academia.domain.Usuario;
 import com.academia.dto.*;
 import com.academia.enums.StatusAssinatura;
+import com.academia.enums.StatusSincronizacaoAsaas;
 import com.academia.enums.TipoPagamento;
 import com.academia.enums.TipoPlano;
 import com.academia.exception.RegraNegocioException;
@@ -13,6 +14,8 @@ import com.academia.repository.AssinaturaRepository;
 import com.academia.repository.PlanoRepository;
 import com.academia.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,7 @@ public class PlanoService {
     private final UsuarioRepository usuarioRepository;
     private final AssinaturaRepository assinaturaRepository;
     private final AsaasService asaasService;
+
 
     public CadastroPlanoResponseDto cadastrarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario usuario) {
         existeOuNaoAdministrador(usuario);
@@ -94,27 +98,27 @@ public class PlanoService {
         Plano plano = buscarPlanoOuFalhar(idPlano);
         validarElegibilidadeDaAssinatura(usuario);
 
-        Assinatura assinaturaLocal = criarAssinaturaLocal(usuario, plano,tipoPagamento);//PRECISA MUDAR: PLANO CRIANDO ASSINATURA
+        Assinatura assinaturaLocal = criarAssinaturaLocal(usuario, plano, tipoPagamento);//PRECISA MUDAR: PLANO CRIANDO ASSINATURA
 
         validarOuAtualizarCpfCnpj(usuario, clienteRequestDto.cpfCnpj());
 
         asaasService.criarClienteSeNecessario(usuario, clienteRequestDto);
-        asaasService.criarAssinaturaAsaas(usuario,assinaturaLocal, tipoPagamento);
+        asaasService.criarAssinaturaAsaas(usuario, assinaturaLocal, tipoPagamento);
 
         PagamentoResponseDto pagamentoPrimeiro = asaasService.buscarPagamentoDaAssinaturaPorId(assinaturaLocal.getAsaasSubscriptionId());
 
-        if(pagamentoPrimeiro != null) {
+        if (pagamentoPrimeiro != null) {
             asaasService.converterDadosParaAssinaturaLocal(pagamentoPrimeiro, assinaturaLocal);
         }
     }
 
-    private Plano buscarPlanoOuFalhar(Long idPlano){
+    private Plano buscarPlanoOuFalhar(Long idPlano) {
         Plano plano = planoRepository.findById(idPlano)
                 .orElseThrow(() -> new RegraNegocioException("Plano não encontrado!"));
         return plano;
     }
 
-    private void validarElegibilidadeDaAssinatura(Usuario usuario){
+    private void validarElegibilidadeDaAssinatura(Usuario usuario) {
         if (assinaturaRepository.existsByUsuario_IdAndStatusAssinatura(usuario.getId(), StatusAssinatura.PENDENTE)) {
             throw new RegraNegocioException("Você já tem um pagamento de assinatura pendente!");
         }
@@ -123,21 +127,21 @@ public class PlanoService {
         }
     }
 
-    private void validarOuAtualizarCpfCnpj(Usuario usuario, String cpfCnpj){
+    private void validarOuAtualizarCpfCnpj(Usuario usuario, String cpfCnpj) {
         if (usuario.getCpfCnpj() != null &&
                 !usuario.getCpfCnpj().equals(cpfCnpj)) {
             throw new RegraNegocioException(
                     "O CPF/CNPJ inválido."
             );
-    }
+        }
         if (usuario.getCpfCnpj() == null) {
             usuario.setCpfCnpj(cpfCnpj.trim());
         }
     }
 
 
-        //CRIAÇÃO DA ASSINATURA DENTRO DA CLASSE DE PLANO SERVICE: ALTERAR
-        private Assinatura criarAssinaturaLocal(Usuario usuario, Plano plano, TipoPagamento tipoPagamento){
+    //CRIAÇÃO DA ASSINATURA DENTRO DA CLASSE DE PLANO SERVICE: ALTERAR
+    private Assinatura criarAssinaturaLocal(Usuario usuario, Plano plano, TipoPagamento tipoPagamento) {
 
         Assinatura assinatura = new Assinatura();
         assinatura.setUsuario(usuario);
@@ -147,8 +151,8 @@ public class PlanoService {
         assinatura.setValorAssinatura(plano.getValorPlano());
         assinatura.setTipoPagamento(tipoPagamento);
         assinatura.setTipoAssinatura(plano.getTipoPlano());
-        assinatura.setDescricao(plano.getDescricao());
         assinatura.setStatusAssinatura(StatusAssinatura.PENDENTE);
+        assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.NAO_SINCRONIZADO);
 
         LocalDateTime dataHoraAgora = LocalDateTime.now();
 
@@ -157,9 +161,9 @@ public class PlanoService {
         return assinatura;
     }
 
+    public static final Logger log = LoggerFactory.getLogger(PlanoService.class);
 
 
-    @Transactional
     @Scheduled(fixedRate = 60000)
     public void verificarAssinaturaPendentes() {
         LocalDateTime dataHoraAgora = LocalDateTime.now();
@@ -170,8 +174,40 @@ public class PlanoService {
 
         for (Assinatura assinatura : assinaturasPendentes) {
             assinatura.setStatusAssinatura(StatusAssinatura.EXPIRADA);
+            assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.NAO_SINCRONIZADO);
             assinaturaRepository.save(assinatura);
+
+            log.info(
+                    "Assinatura {} removida do banco com sucesso",
+                    assinatura.getAsaasSubscriptionId()
+            );
         }
     }
 
+    @Scheduled(fixedRate = 60000)
+    public void alterarStatusAssinaturaAsaas(){
+        List<Assinatura> assinaturasExpiradas = assinaturaRepository.findByStatusAssinaturaAndStatusSincronizacaoAsaas(
+                StatusAssinatura.EXPIRADA,
+                StatusSincronizacaoAsaas.NAO_SINCRONIZADO
+        );
+
+        for(Assinatura assinaturaExpirada : assinaturasExpiradas) {
+            try{
+                asaasService.removerAssinatura(assinaturaExpirada.getAsaasSubscriptionId());
+                assinaturaExpirada.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.SINCRONIZADA);
+                assinaturaRepository.save(assinaturaExpirada);
+
+                log.info(
+                        "Assinatura {} removida do Asaas com sucesso",
+                        assinaturaExpirada.getAsaasSubscriptionId()
+                );
+            } catch (Exception e) {
+                log.error(
+                        "Erro ao remover assinatura {} do Asaas",
+                        assinaturaExpirada.getAsaasSubscriptionId(),
+                        e
+                );
+            }
+        }
+    }
 }

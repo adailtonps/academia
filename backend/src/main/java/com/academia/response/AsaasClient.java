@@ -40,4 +40,11 @@ public class AsaasClient {
                 .retrieve()
                 .body(RetornarPagamentosDto.class);
     }
+
+    public void deletarAssinatura(String asaasSubscriptionId){
+        restClient.delete()
+                .uri("/subscriptions/{id}",asaasSubscriptionId)
+                .retrieve()
+                .toBodilessEntity();
+    }
 }

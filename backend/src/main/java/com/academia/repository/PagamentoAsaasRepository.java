@@ -3,5 +3,8 @@ package com.academia.repository;
 import com.academia.domain.PagamentoAsaas;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface PagamentoAsaasRepository extends JpaRepository<PagamentoAsaas, Long> {
+import java.util.Optional;
+
+public interface PagamentoAsaasRepository extends JpaRepository<PagamentoAsaas, String> {
+    Optional<PagamentoAsaas> findByAsaasPaymentId(String id);
 }

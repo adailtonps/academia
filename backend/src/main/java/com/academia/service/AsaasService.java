@@ -6,6 +6,7 @@ import com.academia.domain.PagamentoAsaas;
 import com.academia.domain.Usuario;
 import com.academia.dto.*;
 import com.academia.enums.StatusPagamento;
+import com.academia.enums.StatusSincronizacaoAsaas;
 import com.academia.enums.TipoPagamento;
 import com.academia.enums.TipoPlano;
 import com.academia.exception.AssinaturaNaoEncontrada;
@@ -47,6 +48,10 @@ public class AsaasService {
         return clienteCriado;
     }
 
+    public void removerAssinatura(String assasSubscriptionId){
+        asaasClient.deletarAssinatura(assasSubscriptionId);
+    }
+
     public void criarClienteSeNecessario(Usuario usuario, ClienteRequestDto clienteRequestDto) {
         if(usuario.getAsaasCustomerId() != null){
             return;
@@ -80,6 +85,7 @@ public class AsaasService {
 
         CriarAssinaturaResponseDto assinaturaCriada = asaasClient.criarAssinatura(criarAssinaturaRequestDto);
         assinatura.setAsaasSubscriptionId(assinaturaCriada.id());
+        assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.SINCRONIZADA);
         assinaturaRepository.save(assinatura);
     }
 
@@ -121,6 +127,11 @@ public class AsaasService {
             case "OVERDUE":
                 pagamentoAsaas.setStatusPagamento(StatusPagamento.VENCIDO);
                 break;
+
+            default:
+                throw new IllegalArgumentException(
+                        "Status de pagamento não reconhecido: " + pagamento.status()
+                );
         }
 
         switch (pagamento.billingType()){
@@ -139,6 +150,11 @@ public class AsaasService {
             case "BOLETO":
                 pagamentoAsaas.setTipoPagamento(TipoPagamento.BOLETO);
                 break;
+
+            default:
+                throw new IllegalArgumentException(
+                        "Forma de pagamento não reconhecido: " + pagamento.status()
+                );
         }
         pagamentoAsaasRepository.save(pagamentoAsaas);
     }

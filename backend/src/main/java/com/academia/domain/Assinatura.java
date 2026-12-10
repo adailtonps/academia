@@ -1,6 +1,7 @@
 package com.academia.domain;
 
 import com.academia.enums.StatusAssinatura;
+import com.academia.enums.StatusSincronizacaoAsaas;
 import com.academia.enums.TipoPagamento;
 import com.academia.enums.TipoPlano;
 import jakarta.persistence.*;
@@ -49,6 +50,9 @@ public class Assinatura {
 
     @Enumerated(EnumType.STRING)
     private TipoPlano tipoAssinatura;
+
+    @Enumerated(EnumType.STRING)
+    private StatusSincronizacaoAsaas statusSincronizacaoAsaas;
 
     private String asaasSubscriptionId;
 
