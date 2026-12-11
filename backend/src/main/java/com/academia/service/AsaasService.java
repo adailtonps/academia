@@ -117,7 +117,7 @@ public class AsaasService {
                 break;
 
             case "CONFIRMED":
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.PAGO);
+                pagamentoAsaas.setStatusPagamento(StatusPagamento.RECEBIDO);
                 break;
 
             case "CANCELED":

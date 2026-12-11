@@ -49,36 +49,54 @@ public class WebHookService {
         if (pagamento.getValue().compareTo(pagamentoAsaas.getValor()) != 0) {
             log.warn("Valor divergente no pagamento {}", pagamento.getAsaasPaymentId());
             throw new RegraNegocioException("Valor do pagamento divergente!");
-        } else {
-            pagamentoAsaas.setDataPagamento(pagamento.getPaymentDate());
-            if (!pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.CONFIRMADO);
-            }
-            pagamentoAsaasRepository.save(pagamentoAsaas);
         }
+
+        if(pagamentoAsaas.getStatusPagamento() == StatusPagamento.PENDENTE ||
+            pagamentoAsaas.getStatusPagamento() == StatusPagamento.CONFIRMADO ||
+        pagamentoAsaas.getStatusPagamento() == StatusPagamento.VENCIDO)
+        {
+            pagamentoAsaas.setStatusPagamento(StatusPagamento.CONFIRMADO);
+            pagamentoAsaasRepository.save(pagamentoAsaas);
+            return;
+        }
+        log.warn("Não é possível marcar o pagamento como CONFIRMADO. Status atual: {}",
+                pagamentoAsaas.getStatusPagamento());
     }
 
     public void processarPagamentoRecebido(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
         validacaoDaAssinatura(pagamento, assinatura);
 
-        if(pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNADO){
-            log.warn("Pagamento já foi estornado. Evento RECEIVED ignorado.",
-                    pagamento.getAsaasPaymentId());
-            return;
-        }
-
         if (pagamento.getValue().compareTo(pagamentoAsaas.getValor()) != 0) {
             log.warn("Valor divergente no pagamento {}", pagamento.getAsaasPaymentId());
             throw new RegraNegocioException("Valor do pagamento divergente!");
-        } else {
+        }
+
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.PENDENTE) ||
+            pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.CONFIRMADO) ||
+            pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.VENCIDO))
+        {
             pagamentoAsaas.setStatusPagamento(StatusPagamento.RECEBIDO);
             ativacaoDaAssinatua(assinatura, pagamento.getPaymentDate());
             pagamentoAsaasRepository.save(pagamentoAsaas);
+            return;
         }
+
+        log.warn("Não é possível marcar o pagamento como RECEBIDO. Status atual: {}",
+                pagamentoAsaas.getStatusPagamento());
     }
 
     public void processarPagamentoVencido(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
         validacaoDaAssinatura(pagamento, assinatura);
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.VENCIDO)){
+            log.warn("Pagamento já está VENCIDO. Evento ignorado");
+            return;
+        }
+
+        if(!pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.PENDENTE)){
+            log.warn("Não é possível marcar esse pagamento para VENCIDO. Status atual: {}",
+                    pagamentoAsaas.getStatusPagamento());
+            return;
+        }
 
         pagamentoAsaas.setStatusPagamento(StatusPagamento.VENCIDO);
         pagamentoAsaasRepository.save(pagamentoAsaas);
@@ -86,9 +104,13 @@ public class WebHookService {
 
     public void processarPagamentoDeletado(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
         validacaoDaAssinatura(pagamento, assinatura);
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.CANCELADO)){
+            log.info("Esse pedido já está CANCELADO. Evento ignorado");
+        }
 
         if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.PENDENTE) ||
-        pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.VENCIDO)) {
+            pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.VENCIDO))
+        {
             pagamentoAsaas.setStatusPagamento(StatusPagamento.CANCELADO);
             pagamentoAsaasRepository.save(pagamentoAsaas);
         } else {
@@ -107,12 +129,22 @@ public class WebHookService {
 
     public void processarPagamentoEstaSendoEstornado(Assinatura assinatura, PagamentoWebHookDto pagamento) {
         validacaoDaAssinatura(pagamento, assinatura);
-        log.info("O pagamento está sendo extornado {}", pagamento.getAsaasPaymentId());
+        log.info("O pagamento está sendo estornado {}", pagamento.getAsaasPaymentId());
     }
 
     public void processarPagamentoEstornado(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
         validacaoDaAssinatura(pagamento, assinatura);
         //o que faz com a assinatura depois que extornar?
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.ESTORNADO)) {
+            log.info("Pagamento já está ESTORNADO. Evento ignorado");
+            return;
+        }
+        if(!pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.CONFIRMADO) &&
+        !pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
+            log.warn("Não é possível marcar esse pagamento para ESTORNADO. Status atual: {}",
+                    pagamentoAsaas.getStatusPagamento());
+            return;
+        }
         pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNADO);
         pagamentoAsaasRepository.save(pagamentoAsaas);
         log.info("Pagamento estornado {}", pagamentoAsaas.getAsaasPaymentId());
@@ -135,7 +167,6 @@ public class WebHookService {
         switch (evento) {
             case "PAYMENT_CONFIRMED":
                 confirmarPagamento(pagamentoAsaas, pagamentoAsaas.getAssinatura(), pagamento);
-                ativacaoDaAssinatua(pagamentoAsaas.getAssinatura(), pagamento.getPaymentDate());
                 break;
 
             case "PAYMENT_RECEIVED":
