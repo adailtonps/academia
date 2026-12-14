@@ -16,6 +16,7 @@ import com.academia.repository.PagamentoAsaasRepository;
 import com.academia.repository.UsuarioRepository;
 import com.academia.response.AsaasClient;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,7 +69,7 @@ public class AsaasService {
     }
 
     public void criarAssinaturaAsaas(Usuario usuario, Assinatura assinatura, TipoPagamento tipoPagamento) {
-        LocalDate nextDueDate = LocalDate.now();
+        LocalDate nextDueDate = LocalDate.now().plusDays(1);
 
         TipoPlano tipoAssinatura = assinatura.getPlano().getTipoPlano();
 
@@ -102,6 +103,48 @@ public class AsaasService {
 
     }
 
+    private TipoPagamento converterTipoPagamento(String billingType){
+        switch (billingType) {
+            case "CREDIT_CARD":
+                return TipoPagamento.CARTAO_CREDITO;
+
+            case "DEBIT_CARD":
+                return TipoPagamento.CARTAO_DEBITO;
+
+            case "PIX":
+                return TipoPagamento.PIX;
+
+            case "BOLETO":
+                return TipoPagamento.BOLETO;
+
+            default:
+                throw new IllegalArgumentException(
+                        "Forma de pagamento não reconhecido: " + billingType
+                );
+        }
+    }
+
+    private StatusPagamento converterStatusPagamento(String status){
+        switch (status){
+            case "PENDING":
+                return StatusPagamento.PENDENTE;
+
+            case "CONFIRMED":
+                return StatusPagamento.RECEBIDO;
+
+            case "CANCELED":
+                return StatusPagamento.CANCELADO;
+
+            case "OVERDUE":
+                return StatusPagamento.VENCIDO;
+
+            default:
+                throw new IllegalArgumentException(
+                        "Status de pagamento não reconhecido: " + status
+                );
+        }
+    }
+
     public void converterDadosParaAssinaturaLocal(PagamentoResponseDto pagamento, Assinatura assinatura){
         PagamentoAsaas pagamentoAsaas = new PagamentoAsaas();
 
@@ -111,51 +154,9 @@ public class AsaasService {
         pagamentoAsaas.setDataVencimento(pagamento.dueDate());
         pagamentoAsaas.setDataPagamento(pagamento.paymentDate());
 
-        switch (pagamento.status()){
-            case "PENDING":
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.PENDENTE);
-                break;
+        pagamentoAsaas.setStatusPagamento(converterStatusPagamento(pagamento.status()));
+        pagamentoAsaas.setTipoPagamento(converterTipoPagamento(pagamento.billingType()));
 
-            case "CONFIRMED":
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.RECEBIDO);
-                break;
-
-            case "CANCELED":
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.CANCELADO);
-                break;
-
-            case "OVERDUE":
-                pagamentoAsaas.setStatusPagamento(StatusPagamento.VENCIDO);
-                break;
-
-            default:
-                throw new IllegalArgumentException(
-                        "Status de pagamento não reconhecido: " + pagamento.status()
-                );
-        }
-
-        switch (pagamento.billingType()){
-            case "CREDIT_CARD":
-                pagamentoAsaas.setTipoPagamento(TipoPagamento.CARTAO_CREDITO);
-                break;
-
-            case "DEBIT_CARD":
-                pagamentoAsaas.setTipoPagamento(TipoPagamento.CARTAO_DEBITO);
-                break;
-
-            case "PIX":
-                pagamentoAsaas.setTipoPagamento(TipoPagamento.PIX);
-                break;
-
-            case "BOLETO":
-                pagamentoAsaas.setTipoPagamento(TipoPagamento.BOLETO);
-                break;
-
-            default:
-                throw new IllegalArgumentException(
-                        "Forma de pagamento não reconhecido: " + pagamento.status()
-                );
-        }
         pagamentoAsaasRepository.save(pagamentoAsaas);
     }
 

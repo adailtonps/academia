@@ -1,6 +1,7 @@
 package com.academia.service;
 
 import com.academia.domain.Assinatura;
+import com.academia.domain.EventoWebHookAsaas;
 import com.academia.domain.PagamentoAsaas;
 import com.academia.dto.PagamentoWebHookDto;
 import com.academia.dto.WebHookAsaasDto;
@@ -8,6 +9,7 @@ import com.academia.enums.StatusAssinatura;
 import com.academia.enums.StatusPagamento;
 import com.academia.exception.RegraNegocioException;
 import com.academia.repository.AssinaturaRepository;
+import com.academia.repository.EventoWebHookAsaasRepository;
 import com.academia.repository.PagamentoAsaasRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -16,12 +18,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
 public class WebHookService {
     public final PagamentoAsaasRepository pagamentoAsaasRepository;
     public final AssinaturaRepository assinaturaRepository;
+    private final EventoWebHookAsaasRepository eventoWebHookAsaasRepository;
 
     public static final Logger log = LoggerFactory.getLogger(WebHookService.class);
 
@@ -33,14 +37,22 @@ public class WebHookService {
         }
     }
 
-    public void ativacaoDaAssinatua(Assinatura assinatura, LocalDate dataPagamento) {
+    public boolean ativacaoDaAssinatua(Assinatura assinatura, LocalDate dataPagamento) {
+        if (!assinatura.getStatusAssinatura().equals(StatusAssinatura.PENDENTE)) {
+            log.warn(
+                    "Assinatura {} não pode ser ativada. Status atual: {}",
+                    assinatura.getId(),
+                    assinatura.getStatusAssinatura()
+            );
+            return false;
+        }
 
-        if (assinatura.getStatusAssinatura().equals(StatusAssinatura.PENDENTE)) {
             assinatura.setDataInicio(dataPagamento);
             assinatura.setDataVencimento(dataPagamento.plusDays(assinatura.getPlano().getDuracaoEmDias()));
             assinatura.setStatusAssinatura(StatusAssinatura.ATIVA);
             assinaturaRepository.save(assinatura);
-        }
+            log.info("Assinatura {] ativada com sucesso!", assinatura.getId());
+            return true;
     }
 
     public void confirmarPagamento(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
@@ -78,6 +90,16 @@ public class WebHookService {
             pagamentoAsaas.setStatusPagamento(StatusPagamento.RECEBIDO);
             ativacaoDaAssinatua(assinatura, pagamento.getPaymentDate());
             pagamentoAsaasRepository.save(pagamentoAsaas);
+
+            boolean ativada = ativacaoDaAssinatua(assinatura,  pagamento.getPaymentDate());
+            if (!ativada) {
+                log.error(
+                        "Pagamento {} recebido, mas a assinatura {} não foi ativada. Status atual: {}",
+                        pagamento.getAsaasPaymentId(),
+                        assinatura.getId(),
+                        assinatura.getStatusAssinatura()
+                );
+            }
             return;
         }
 
@@ -155,11 +177,23 @@ public class WebHookService {
         log.warn("Estorno recusado para o pagamento {}", pagamentoAsaas.getAsaasPaymentId());
     }
 
-
     @Transactional
     public void receberPagamentoDoAsaas(WebHookAsaasDto webHookAsaasDto) {
         String evento = webHookAsaasDto.event();
+
         PagamentoWebHookDto pagamento = webHookAsaasDto.payment();
+
+        int resultado = eventoWebHookAsaasRepository.registrarEvento(
+                webHookAsaasDto.id(),
+                webHookAsaasDto.event(),
+                pagamento.getAsaasPaymentId(),
+                LocalDateTime.now()
+        );
+
+        if(resultado == 0){
+            log.info("Evento duplicado. Ignorando processamento.");
+            return;
+        }
 
         PagamentoAsaas pagamentoAsaas = pagamentoAsaasRepository.findByAsaasPaymentId(pagamento.getAsaasPaymentId())
                 .orElseThrow(() -> new RegraNegocioException("Pagamento pendente nao encontrado"));

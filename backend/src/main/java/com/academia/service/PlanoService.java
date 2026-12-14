@@ -4,10 +4,7 @@ import com.academia.domain.Assinatura;
 import com.academia.domain.Plano;
 import com.academia.domain.Usuario;
 import com.academia.dto.*;
-import com.academia.enums.StatusAssinatura;
-import com.academia.enums.StatusSincronizacaoAsaas;
-import com.academia.enums.TipoPagamento;
-import com.academia.enums.TipoPlano;
+import com.academia.enums.*;
 import com.academia.exception.RegraNegocioException;
 import com.academia.exception.UserNaoEncontradoException;
 import com.academia.repository.AssinaturaRepository;
@@ -18,7 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +26,7 @@ public class PlanoService {
     private final UsuarioRepository usuarioRepository;
     private final AssinaturaRepository assinaturaRepository;
     private final AsaasService asaasService;
+    private final AssinaturaServiceLocal assinaturaServiceLocal;
 
 
     public CadastroPlanoResponseDto cadastrarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario usuario) {
@@ -98,7 +95,7 @@ public class PlanoService {
         Plano plano = buscarPlanoOuFalhar(idPlano);
         validarElegibilidadeDaAssinatura(usuario);
 
-        Assinatura assinaturaLocal = criarAssinaturaLocal(usuario, plano, tipoPagamento);//PRECISA MUDAR: PLANO CRIANDO ASSINATURA
+        Assinatura assinaturaLocal = assinaturaServiceLocal.criarAssinaturaLocal(usuario, plano, tipoPagamento);
 
         validarOuAtualizarCpfCnpj(usuario, clienteRequestDto.cpfCnpj());
 
@@ -139,28 +136,6 @@ public class PlanoService {
         }
     }
 
-
-    //CRIAÇÃO DA ASSINATURA DENTRO DA CLASSE DE PLANO SERVICE: ALTERAR
-    private Assinatura criarAssinaturaLocal(Usuario usuario, Plano plano, TipoPagamento tipoPagamento) {
-
-        Assinatura assinatura = new Assinatura();
-        assinatura.setUsuario(usuario);
-        assinatura.setPlano(plano);
-        assinatura.setDataInicio(null);
-        assinatura.setDataVencimento(null);
-        assinatura.setValorAssinatura(plano.getValorPlano());
-        assinatura.setTipoPagamento(tipoPagamento);
-        assinatura.setTipoAssinatura(plano.getTipoPlano());
-        assinatura.setStatusAssinatura(StatusAssinatura.PENDENTE);
-        assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.NAO_SINCRONIZADO);
-
-        LocalDateTime dataHoraAgora = LocalDateTime.now();
-
-        assinatura.setDataLimitePagamento(dataHoraAgora.plusMinutes(30));
-
-        return assinatura;
-    }
-
     public static final Logger log = LoggerFactory.getLogger(PlanoService.class);
 
 
@@ -171,7 +146,6 @@ public class PlanoService {
                 StatusAssinatura.PENDENTE,
                 dataHoraAgora
         );
-
         for (Assinatura assinatura : assinaturasPendentes) {
             assinatura.setStatusAssinatura(StatusAssinatura.EXPIRADA);
             assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.NAO_SINCRONIZADO);
@@ -190,9 +164,21 @@ public class PlanoService {
                 StatusAssinatura.EXPIRADA,
                 StatusSincronizacaoAsaas.NAO_SINCRONIZADO
         );
-
         for(Assinatura assinaturaExpirada : assinaturasExpiradas) {
             try{
+                boolean pagamentoRecebido = assinaturaRepository.existsByAssinaturaAndStatusPagamento(
+                        assinaturaExpirada,
+                        StatusPagamento.RECEBIDO
+                );
+
+                if(pagamentoRecebido){
+                    log.warn(
+                            "Assinatura {} possui pagamento recebido. Exclusão não realizada.",
+                            assinaturaExpirada.getAsaasSubscriptionId()
+                    );
+                    continue;
+                }
+
                 asaasService.removerAssinatura(assinaturaExpirada.getAsaasSubscriptionId());
                 assinaturaExpirada.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.SINCRONIZADA);
                 assinaturaRepository.save(assinaturaExpirada);
