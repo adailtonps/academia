@@ -16,7 +16,7 @@ public class WebHookController {
     public ResponseEntity<Void> receberWebHook(@RequestHeader(value = "asaas-access-token", required = false) String token,
                                                    @RequestBody WebHookAsaasDto dto) {
         webHookService.validarToken(token);
-        webHookService.receberPagamentoDoAsaas(dto);
+      //  webHookService.receberPagamentoDoAsaas(dto);
         return  ResponseEntity.ok().build();
     }
 }
