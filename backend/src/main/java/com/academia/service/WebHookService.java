@@ -286,9 +286,9 @@ public class WebHookService {
                     pagamento.getAsaasPaymentId());
             throw new RegraNegocioException("Não é possível cancelar a assinatura! É necessário a assinatura estar ativa e o pagamento recebido");
         }
-    }
+    }}
 
-    @Scheduled(fixedRate = 60000)
+    /*@Scheduled(fixedRate = 60000)
     public void alterarStatusAssinatura() {
         List<Assinatura> assinaturasDoBanco = assinaturaRepository.findByStatusAssinaturaAndProcessoEstorno(
                 StatusAssinatura.ATIVA,
@@ -556,5 +556,5 @@ public class WebHookService {
                 log.info("Erro! Tente selecionar a assinatura novamente!");
                 break;
         }
-    }
-}
+    }*/
+
