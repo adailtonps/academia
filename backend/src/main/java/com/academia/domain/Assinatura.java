@@ -1,9 +1,6 @@
 package com.academia.domain;
 
-import com.academia.enums.StatusAssinatura;
-import com.academia.enums.StatusSincronizacaoAsaas;
-import com.academia.enums.TipoPagamento;
-import com.academia.enums.TipoPlano;
+import com.academia.enums.*;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -13,6 +10,7 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity
 @Getter
@@ -33,15 +31,26 @@ public class Assinatura {
     @JoinColumn(name = "id_plano")
     private Plano plano;
 
+    @OneToMany(mappedBy = "assinatura")
+    private List<PagamentoAsaas> pagamentos;
+
     private BigDecimal valorAssinatura;
 
     private LocalDate dataInicio;
     private LocalDate dataVencimento;
     private LocalDate dataCancelamento;
     private LocalDateTime dataLimitePagamento;
+    private LocalDate dataSolicitacaoCancelamento;
+    private LocalDate dataCancelamentoAgendado;
+
+    private Integer qntDeCobrancas;
+    private Integer qntDeCobrancasPagas;
 
     @Enumerated(EnumType.STRING)
     private StatusAssinatura statusAssinatura;
+
+    @Enumerated(EnumType.STRING)
+    private ProcessoEstorno processoEstorno;
 
     @Enumerated(EnumType.STRING)
     private TipoPagamento tipoPagamento;

@@ -41,6 +41,14 @@ public class AsaasClient {
                 .body(RetornarPagamentosDto.class);
     }
 
+    public EstornoResponseDto estornarPagamento(String id, EstornoRequestDto estorno){
+        return restClient.post()
+                .uri("payments/"+id+"/refund")
+                .body(estorno)
+                .retrieve()
+                .body(EstornoResponseDto.class);
+    }
+
     public void deletarAssinatura(String asaasSubscriptionId){
         restClient.delete()
                 .uri("/subscriptions/{id}",asaasSubscriptionId)

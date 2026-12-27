@@ -38,4 +38,7 @@ CadastroPlanoDto {
     @NotNull(message = "Informe se o plano inclui personal!")
     private boolean possuiPersonal;
 
+    @NotNull(message = "Informe a quantidade de cobranças!")
+    private Integer quantidadeCobranas;
+
 }

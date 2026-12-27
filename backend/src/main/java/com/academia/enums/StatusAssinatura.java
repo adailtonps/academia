@@ -5,5 +5,6 @@ public enum StatusAssinatura {
     CANCELADA,
     VENCIDA,
     PENDENTE,
-    EXPIRADA
+    EXPIRADA,
+    PROCESSO_ESTORNO
 }

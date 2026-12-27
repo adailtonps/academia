@@ -7,10 +7,11 @@ import java.time.LocalDate;
 
 public record CriarAssinaturaRequestDto(
         String customer,
-        TipoPagamento billingType,
+        String billingType,
         BigDecimal value,
         String cycle,
         LocalDate nextDueDate,
-        String description
+        String description,
+        Integer maxPayments
 ) {
 }

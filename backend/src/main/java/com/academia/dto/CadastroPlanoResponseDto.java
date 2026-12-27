@@ -12,7 +12,8 @@ public record CadastroPlanoResponseDto(
         TipoPlano tipoPlano,
         StatusPlano statusPlano,
         Integer duracao,
-        boolean possuiPersonal
+        boolean possuiPersonal,
+        Integer quantidadeDeCobrancas
         )
     {
 

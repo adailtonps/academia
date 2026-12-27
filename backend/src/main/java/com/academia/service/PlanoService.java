@@ -8,6 +8,7 @@ import com.academia.enums.*;
 import com.academia.exception.RegraNegocioException;
 import com.academia.exception.UserNaoEncontradoException;
 import com.academia.repository.AssinaturaRepository;
+import com.academia.repository.PagamentoAsaasRepository;
 import com.academia.repository.PlanoRepository;
 import com.academia.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class PlanoService {
     private final AssinaturaRepository assinaturaRepository;
     private final AsaasService asaasService;
     private final AssinaturaServiceLocal assinaturaServiceLocal;
+    private final PagamentoAsaasRepository pagamentoAsaasRepository;
 
 
     public CadastroPlanoResponseDto cadastrarPlano(CadastroPlanoDto cadastroPlanoDto, Usuario usuario) {
@@ -61,6 +63,8 @@ public class PlanoService {
         plano.setTipoPlano(cadastroPlanoDto.getTipoPlano());
         duracaoEmDiasDoPlano(cadastroPlanoDto);
         plano.setDuracaoEmDias(cadastroPlanoDto.getDuracaoEmDias());
+        plano.setQntDeCobrancas(cadastroPlanoDto.getQuantidadeCobranas());
+        plano.calcularValorCobranca();
 
         plano.setStatusPlano(cadastroPlanoDto.getStatusPlano());
         plano.setPossuiPersonal(cadastroPlanoDto.isPossuiPersonal());
@@ -73,9 +77,11 @@ public class PlanoService {
                 planoCadastrado.getTipoPlano(),
                 planoCadastrado.getStatusPlano(),
                 planoCadastrado.getDuracaoEmDias(),
-                planoCadastrado.isPossuiPersonal()
+                planoCadastrado.isPossuiPersonal(),
+                planoCadastrado.getQntDeCobrancas()
         );
     }
+
 
     private void duracaoEmDiasDoPlano(CadastroPlanoDto cadastroPlanoDto) {
         switch (cadastroPlanoDto.getTipoPlano()) {
@@ -91,13 +97,13 @@ public class PlanoService {
         }
     }
 
-    public void escolherPlano(Long idPlano, Usuario usuario, ClienteRequestDto clienteRequestDto, TipoPagamento tipoPagamento) {
+    public PagamentoResponseDto escolherPlano(Long idPlano, Usuario usuario, ClienteRequestDto clienteRequestDto, TipoPagamento tipoPagamento) {
         Plano plano = buscarPlanoOuFalhar(idPlano);
         validarElegibilidadeDaAssinatura(usuario);
+        planoEstaAtivoOuDesativado(idPlano);
+        validarOuAtualizarCpfCnpj(usuario, clienteRequestDto.cpfCnpj());
 
         Assinatura assinaturaLocal = assinaturaServiceLocal.criarAssinaturaLocal(usuario, plano, tipoPagamento);
-
-        validarOuAtualizarCpfCnpj(usuario, clienteRequestDto.cpfCnpj());
 
         asaasService.criarClienteSeNecessario(usuario, clienteRequestDto);
         asaasService.criarAssinaturaAsaas(usuario, assinaturaLocal, tipoPagamento);
@@ -107,12 +113,22 @@ public class PlanoService {
         if (pagamentoPrimeiro != null) {
             asaasService.converterDadosParaAssinaturaLocal(pagamentoPrimeiro, assinaturaLocal);
         }
+        return pagamentoPrimeiro;
     }
 
     private Plano buscarPlanoOuFalhar(Long idPlano) {
         Plano plano = planoRepository.findById(idPlano)
                 .orElseThrow(() -> new RegraNegocioException("Plano não encontrado!"));
         return plano;
+    }
+
+    private void planoEstaAtivoOuDesativado(Long idPlano){
+        Plano planoAtivoOuDesativado = planoRepository.findById(idPlano).
+                orElseThrow(() -> new RegraNegocioException("Plano não encontrado!"));
+
+        if(planoAtivoOuDesativado.getStatusPlano().equals(StatusPlano.INATIVO)){
+            throw new RegraNegocioException("Plano não está disponível!");
+        }
     }
 
     private void validarElegibilidadeDaAssinatura(Usuario usuario) {
@@ -124,15 +140,27 @@ public class PlanoService {
         }
     }
 
+    private String normalizarCpfCnpj(String cpfCnpj) {
+        return cpfCnpj.replaceAll("\\D", "");
+    }
+
     private void validarOuAtualizarCpfCnpj(Usuario usuario, String cpfCnpj) {
+        String documentoNormalizado = normalizarCpfCnpj(cpfCnpj);
         if (usuario.getCpfCnpj() != null &&
-                !usuario.getCpfCnpj().equals(cpfCnpj)) {
+                !normalizarCpfCnpj(usuario.getCpfCnpj()).equals(documentoNormalizado)) {
             throw new RegraNegocioException(
-                    "O CPF/CNPJ inválido."
+                    "O CPF/CNPJ informado é diferente do cadastrado na conta."
             );
         }
+
         if (usuario.getCpfCnpj() == null) {
-            usuario.setCpfCnpj(cpfCnpj.trim());
+            if (usuarioRepository.existsByCpfCnpj(documentoNormalizado)) {
+                throw new RegraNegocioException(
+                        "Este CPF/CNPJ já está cadastrado em outra conta."
+                );
+            }
+            usuario.setCpfCnpj(documentoNormalizado);
+            usuarioRepository.save(usuario);
         }
     }
 
@@ -166,7 +194,7 @@ public class PlanoService {
         );
         for(Assinatura assinaturaExpirada : assinaturasExpiradas) {
             try{
-                boolean pagamentoRecebido = assinaturaRepository.existsByAssinaturaAndStatusPagamento(
+                boolean pagamentoRecebido = pagamentoAsaasRepository.existsByAssinaturaAndStatusPagamento(
                         assinaturaExpirada,
                         StatusPagamento.RECEBIDO
                 );

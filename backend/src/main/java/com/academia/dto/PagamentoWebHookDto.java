@@ -21,8 +21,9 @@ public class PagamentoWebHookDto {
     private String customer;
     private String subscription;
     private BigDecimal value;
-    private TipoPagamento billingType;
+    private String billingType;
     private String status;
+    private String event;
     private LocalDate dueDate;
     private LocalDate paymentDate;
 }

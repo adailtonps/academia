@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -29,6 +30,23 @@ public class Plano {
 
     private String descricao;
     private BigDecimal valorPlano;
+    private int qntDeCobrancas;
+
+    private BigDecimal valorCobranca;
+
+    public void calcularValorCobranca() {
+        if (valorPlano == null || qntDeCobrancas <= 0) {
+            throw new IllegalArgumentException(
+                    "O valor do plano deve existir e a quantidade de cobranças deve ser maior que zero."
+            );
+        }
+
+        this.valorCobranca = valorPlano.divide(
+                BigDecimal.valueOf(qntDeCobrancas),
+                2,
+                RoundingMode.HALF_UP
+        );
+    }
 
     @Enumerated(EnumType.STRING)
     private TipoPlano tipoPlano;

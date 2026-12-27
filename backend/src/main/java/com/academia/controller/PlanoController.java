@@ -1,6 +1,7 @@
 package com.academia.controller;
 
 
+import com.academia.domain.Plano;
 import com.academia.domain.Usuario;
 import com.academia.dto.CadastroPlanoDto;
 import com.academia.dto.CadastroPlanoResponseDto;
@@ -33,10 +34,10 @@ public class PlanoController {
 
     @PostMapping("/assinatura/{idPlano}")
     @PreAuthorize("hasRole('USER')")
-    public MensageReturnDto escolherPlano(@PathVariable Long idPlano, @RequestBody ClienteRequestDto clienteRequestDto,
-                                          @RequestParam TipoPagamento tipoPagamento,
-                                          @AuthenticationPrincipal Usuario userLogado){
+    public ResponseEntity<?> escolherPlano(@PathVariable Long idPlano, @RequestBody ClienteRequestDto clienteRequestDto,
+                               @RequestParam TipoPagamento tipoPagamento,
+                               @AuthenticationPrincipal Usuario userLogado){
         planoService.escolherPlano(idPlano, userLogado, clienteRequestDto, tipoPagamento);
-        return new MensageReturnDto("Seu plano foi escolhido, efetue o pagamento!");
+        return ResponseEntity.ok().build();
     }
 }

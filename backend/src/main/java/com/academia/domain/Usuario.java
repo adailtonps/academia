@@ -103,4 +103,12 @@ public class Usuario implements UserDetails {
         this.status_user = status_user;
         this.checkin = checkin;
     }
+
+    @PrePersist
+    @PreUpdate
+    public void limparFormatacao(){
+        if(this.cpfCnpj != null){
+            this.cpfCnpj = this.cpfCnpj.replaceAll("\\D", "");
+        }
+    }
 }

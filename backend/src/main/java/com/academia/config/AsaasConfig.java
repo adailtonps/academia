@@ -11,7 +11,7 @@ public class AsaasConfig {
     @Value("${ASAAS_API_KEY}")
     private String asaasApiKey;
 
-    @Value("${ASAAS_API_URL}")
+    @Value("${asaas.api-url}")
     private String asaasApiUrl;
 
     @Bean

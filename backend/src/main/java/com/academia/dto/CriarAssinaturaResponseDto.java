@@ -10,7 +10,7 @@ import java.time.LocalDate;
 public record CriarAssinaturaResponseDto(
         String id,
         String customer,
-        TipoPagamento billingType,
+        String billingType,
         BigDecimal value,
         AssinaturaCycle cycle,
         LocalDate nextDueDate,

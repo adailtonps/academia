@@ -60,28 +60,22 @@ public class AsaasService {
         criarCliente(usuario, clienteRequestDto);
     }
 
-    private String convercaoTipoPlano(TipoPlano tipoPlano) {
-        return switch (tipoPlano) {
-            case MENSAL -> "MONTHLY";
-            case TRIMESTRAL -> "QUARTERLY";
-            case ANUAL -> "YEARLY";
-        };
-    }
-
     public void criarAssinaturaAsaas(Usuario usuario, Assinatura assinatura, TipoPagamento tipoPagamento) {
         LocalDate nextDueDate = LocalDate.now().plusDays(1);
 
         TipoPlano tipoAssinatura = assinatura.getPlano().getTipoPlano();
 
-        String tipoAssinaturaConvertida = convercaoTipoPlano(tipoAssinatura);
+        String ciclo = "MONTHLY";
+        String billingType = converterTipoPagamento(assinatura.getTipoPagamento());
 
         CriarAssinaturaRequestDto criarAssinaturaRequestDto = new CriarAssinaturaRequestDto(
                 usuario.getAsaasCustomerId(),
-                assinatura.getTipoPagamento(),
+                billingType,
                 assinatura.getValorAssinatura(),
-                tipoAssinaturaConvertida,
+                ciclo,
                 nextDueDate,
-                assinatura.getDescricao()
+                assinatura.getDescricao(),
+                assinatura.getPlano().getQntDeCobrancas()
         );
 
         CriarAssinaturaResponseDto assinaturaCriada = asaasClient.criarAssinatura(criarAssinaturaRequestDto);
@@ -103,40 +97,49 @@ public class AsaasService {
 
     }
 
-    private TipoPagamento converterTipoPagamento(String billingType){
+    private String converterTipoPagamento(TipoPagamento tipoPagamento) {
+        return switch (tipoPagamento) {
+            case CARTAO_CREDITO -> "CREDIT_CARD";
+            case PIX -> "PIX";
+            case BOLETO -> "BOLETO";
+            case CARTAO_DEBITO -> throw new RegraNegocioException("Cartão de débito ainda não está disponível");
+        };
+    }
+
+    public TipoPagamento converterTipoPagamentoLocal(String billingType) {
         switch (billingType) {
             case "CREDIT_CARD":
                 return TipoPagamento.CARTAO_CREDITO;
-
-            case "DEBIT_CARD":
-                return TipoPagamento.CARTAO_DEBITO;
-
             case "PIX":
                 return TipoPagamento.PIX;
-
             case "BOLETO":
                 return TipoPagamento.BOLETO;
-
+            case "CARTAO_DEBITO":
+                return TipoPagamento.CARTAO_DEBITO;
             default:
-                throw new IllegalArgumentException(
-                        "Forma de pagamento não reconhecido: " + billingType
-                );
+                throw new RegraNegocioException("Tipo pagamento não disponível");
         }
     }
 
-    private StatusPagamento converterStatusPagamento(String status){
+    public StatusPagamento converterStatusPagamento(String status){
         switch (status){
             case "PENDING":
                 return StatusPagamento.PENDENTE;
 
-            case "CONFIRMED":
+            case "RECEIVED":
                 return StatusPagamento.RECEBIDO;
+
+            case "CONFIRMED":
+                return StatusPagamento.CONFIRMADO;
 
             case "CANCELED":
                 return StatusPagamento.CANCELADO;
 
             case "OVERDUE":
                 return StatusPagamento.VENCIDO;
+
+            case "REFUNDED":
+                return StatusPagamento.ESTORNADO;
 
             default:
                 throw new IllegalArgumentException(
@@ -146,7 +149,9 @@ public class AsaasService {
     }
 
     public void converterDadosParaAssinaturaLocal(PagamentoResponseDto pagamento, Assinatura assinatura){
-        PagamentoAsaas pagamentoAsaas = new PagamentoAsaas();
+        PagamentoAsaas pagamentoAsaas = pagamentoAsaasRepository.findByAsaasPaymentId(
+                pagamento.id()
+        ).orElseGet(PagamentoAsaas::new);
 
         pagamentoAsaas.setAssinatura(assinatura);
         pagamentoAsaas.setAsaasPaymentId(pagamento.id());
@@ -155,7 +160,10 @@ public class AsaasService {
         pagamentoAsaas.setDataPagamento(pagamento.paymentDate());
 
         pagamentoAsaas.setStatusPagamento(converterStatusPagamento(pagamento.status()));
-        pagamentoAsaas.setTipoPagamento(converterTipoPagamento(pagamento.billingType()));
+
+        TipoPagamento tipoPagamento = converterTipoPagamentoLocal(pagamento.billingType());
+
+        pagamentoAsaas.setTipoPagamento(tipoPagamento);
 
         pagamentoAsaasRepository.save(pagamentoAsaas);
     }
