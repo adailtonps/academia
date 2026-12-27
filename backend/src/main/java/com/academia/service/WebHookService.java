@@ -44,7 +44,7 @@ public class WebHookService {
 
     public static final Logger log = LoggerFactory.getLogger(WebHookService.class);
 
-    @Value("${asaas.webhook.token")
+    @Value("${asaas.webhook.token}")
     private String tokenConfigurado;
 
     public void validarToken(String tokenRecebido) {
@@ -556,5 +556,5 @@ public class WebHookService {
                 log.info("Erro! Tente selecionar a assinatura novamente!");
                 break;
         }
-    }*/
-
+    }
+*/
