@@ -333,9 +333,16 @@ public class WebHookService {
             return assinatura.getValorAssinatura();
         }
 
-        PeriodoRestante periodo = calcularPeriodoRestante(assinatura);
 
         return calcularPeriodoRestante(assinatura, periodo);
+    }
+
+    private boolean estaDentroDoPrazoDeSeteDias(Assinatura assinatura){
+        long dias= ChronoUnit.DAYS.between(
+                assinatura.getDataInicio(),
+                assinatura.getDataSolicitacaoCancelamento()
+        );
+        return dias >= 0 && dias <= 7;
     }
 
     private LocalDate calcularDataReferenciaMensal(LocalDate dataInicio, int quantidadeMeses){
@@ -366,18 +373,56 @@ public class WebHookService {
         int duracaoMeses = assinatura.getPlano().getQntDeCobrancas();
         LocalDate dataCancelamentoAgendado = calcularDataCancelamentoAgendado(dataInicio, dataSolicitacao);
 
-        return
-    }
-
-
-    private boolean estaDentroDoPrazoDeSeteDias(Assinatura assinatura){
-        long dias= ChronoUnit.DAYS.between(
-                assinatura.getDataInicio(),
-                assinatura.getDataSolicitacaoCancelamento()
+        long meses = ChronoUnit.MONTHS.between(
+                dataInicio,
+                dataCancelamentoAgendado
         );
-        return dias >= 0 && dias <= 7;
-    }
 
+        long diasDesdeInicio = ChronoUnit.DAYS.between(
+                dataInicio,
+                dataSolicitacao
+        );
+
+        LocalDate dataAposMeses = calcularDataReferenciaMensal(
+                dataInicio,
+                (int) meses
+        );
+        long dias = ChronoUnit.DAYS.between(
+                dataAposMeses,
+                dataCancelamentoAgendado
+        );
+
+        LocalDate inicioDoCicloAtual = calcularDataReferenciaMensal(
+                dataInicio,
+                (int) meses - 1
+        );
+
+        long diasDoCicloAtual = ChronoUnit.DAYS.between(
+                inicioDoCicloAtual,
+                calcularDataReferenciaMensal(dataInicio, (int) meses)
+        );
+
+        LocalDate dataFimContrato  = calcularDataReferenciaMensal(
+                dataInicio,
+                duracaoMeses
+        );
+
+        long mesesRestantes = ChronoUnit.MONTHS.between(
+                dataCancelamentoAgendado,
+                dataFimContrato
+        );
+
+        LocalDate dataAposMesesRestantes = calcularDataReferenciaMensal(
+                dataInicio,
+                (int) (meses + mesesRestantes)
+        );
+
+        long diasRestantes = ChronoUnit.DAYS.between(
+                dataAposMesesRestantes,
+                dataFimContrato
+        );
+
+    }
 
     public void processarPagamentoRecebido(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento) {
         Assinatura assinatura = assinaturaRepository.findByAsaasSubscriptionId(pagamento.getSubscription());
