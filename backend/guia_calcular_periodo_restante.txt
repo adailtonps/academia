@@ -1,0 +1,283 @@
+GUIA DE LEITURA — calcularPeriodoRestante()
+
+OBJETIVO GERAL Este método reúne informações de datas para descobrir: 1.
+Quanto tempo passou desde o início da assinatura até o cancelamento
+efetivo. 2. Qual é o ciclo mensal que está sendo encerrado. 3. Quantos
+dias existem nesse ciclo.
+
+Esses dados serão usados posteriormente no cálculo financeiro do
+estorno. Este método ainda NÃO calcula o valor em dinheiro.
+
+  -----------------------
+  1. O MÉTODO PRINCIPAL
+  -----------------------
+
+private PeriodoRestante calcularPeriodoRestante(Assinatura assinatura)
+
+-   Recebe a assinatura do cliente.
+-   Consulta as datas e a duração do plano.
+-   Faz cálculos usando métodos auxiliares.
+-   No final, deve devolver um objeto PeriodoRestante com meses, dias e
+    diasDoCicloAtual.
+
+O PeriodoRestante é um record: public record PeriodoRestante(int meses,
+int dias, int diasDoCicloAtual) {}
+
+Ele funciona como uma pequena caixa que transporta os três resultados
+para o método que calculará o estorno.
+
+  --------------------------------
+  2. DE ONDE VÊM AS INFORMAÇÕES?
+  --------------------------------
+
+LocalDate dataInicio = assinatura.getDataInicio();
+
+O QUE FAZ: Obtém a data em que a assinatura começou.
+
+PARA QUE SERVE: É a referência original do calendário da assinatura. Os
+aniversários mensais são calculados a partir dela.
+
+LocalDate dataSolicitacao = assinatura.getDataSolicitacaoCancelamento();
+
+O QUE FAZ: Obtém o dia em que o cliente pediu o cancelamento.
+
+PARA QUE SERVE: É usada para descobrir qual será a próxima data de
+aniversário em que o cancelamento será efetivado.
+
+int duracaoMeses = assinatura.getPlano().getQntDeCobrancas();
+
+O QUE FAZ: Obtém a quantidade de meses contratada no plano.
+
+PARA QUE SERVE: Permite descobrir quando o contrato terminaria
+originalmente.
+
+  -----------------------------------------------
+  3. DESCOBRINDO A DATA DO CANCELAMENTO EFETIVO
+  -----------------------------------------------
+
+LocalDate dataCancelamentoAgendado =
+calcularDataCancelamentoAgendado(dataInicio, dataSolicitacao);
+
+O QUE FAZ: Chama calcularDataCancelamentoAgendado(), passando o início
+da assinatura e a data do pedido de cancelamento.
+
+PARA QUE SERVE: Descobrir até quando o cliente poderá usar o serviço.
+Como o acesso continua até o cancelamento agendado, essa data é usada
+como fim do período de utilização.
+
+MÉTODO CHAMADO: calcularDataCancelamentoAgendado()
+
+    private LocalDate calcularDataCancelamentoAgendado(
+        LocalDate dataInicio,
+        LocalDate dataSolicitacao
+    ) {
+        int mesesUtilizados = 0;
+        LocalDate proximaData;
+
+        do {
+            mesesUtilizados++;
+            proximaData = calcularDataReferenciaMensal(dataInicio, mesesUtilizados);
+        } while (proximaData.isBefore(dataSolicitacao));
+
+        return proximaData;
+    }
+
+O QUE ESSE MÉTODO FAZ: Percorre os aniversários mensais da assinatura
+até encontrar o primeiro aniversário que seja igual ou posterior à
+solicitação.
+
+EXEMPLO: Início: 10/01/2027 Solicitação: 22/05/2027
+
+Ele verifica os aniversários: 10/02, 10/03, 10/04, 10/05 e 10/06.
+
+O primeiro que não é anterior a 22/05 é 10/06. Portanto, retorna
+10/06/2027.
+
+MÉTODO CHAMADO POR ELE: calcularDataReferenciaMensal()
+
+    private LocalDate calcularDataReferenciaMensal(
+        LocalDate dataInicio,
+        int quantidadeMeses
+    ) {
+        int diaOriginal = dataInicio.getDayOfMonth();
+
+        YearMonth mes = YearMonth.from(dataInicio)
+            .plusMonths(quantidadeMeses);
+
+        return mes.atDay(Math.min(diaOriginal, mes.lengthOfMonth()));
+    }
+
+O QUE ESSE MÉTODO FAZ: Calcula um aniversário mensal a partir da data
+original da assinatura.
+
+EXEMPLO: Data de início: 31/01/2027 Quantidade de meses: 1 Resultado:
+28/02/2027
+
+Ele usa o último dia do mês quando o dia original não existe naquele
+mês. Também permite calcular datas passadas ou futuras, dependendo do
+número informado.
+
+IMPORTANTE: O método usa sempre dataInicio como referência. Isso ajuda a
+preservar o calendário original da assinatura.
+
+  ----------------------------------
+  4. CALCULANDO OS MESES COMPLETOS
+  ----------------------------------
+
+long meses = ChronoUnit.MONTHS.between( dataInicio,
+dataCancelamentoAgendado );
+
+O QUE FAZ: Conta quantos meses completos existem entre o início da
+assinatura e o cancelamento efetivo.
+
+EXEMPLO: Início: 10/01/2027 Cancelamento efetivo: 10/06/2027 Resultado:
+5 meses.
+
+POR QUE USAR dataCancelamentoAgendado? Porque o cliente continua usando
+o serviço até essa data. Não devemos encerrar a contagem na data em que
+ele apenas pediu o cancelamento.
+
+OBSERVAÇÃO: Como calcularDataCancelamentoAgendado() retorna um
+aniversário mensal da assinatura, normalmente essa diferença será um
+número inteiro de meses, sem dias adicionais.
+
+  ----------------------------------------------
+  5. CALCULANDO A DATA APÓS OS MESES COMPLETOS
+  ----------------------------------------------
+
+LocalDate dataAposMeses = calcularDataReferenciaMensal( dataInicio,
+(int) meses );
+
+O QUE FAZ: Transforma a quantidade de meses calculada em uma data do
+calendário.
+
+EXEMPLO: dataInicio = 10/01/2027 meses = 5
+
+A chamada equivale a: calcularDataReferenciaMensal(10/01/2027, 5)
+
+Resultado: 10/06/2027.
+
+POR QUE EXISTE? O próximo cálculo precisa de duas datas para descobrir
+quantos dias adicionais existem. Esta variável representa a data
+alcançada depois de avançar os meses completos.
+
+O QUE SIGNIFICA (int) meses? ChronoUnit.MONTHS.between() retorna long.
+calcularDataReferenciaMensal() recebe int. (int) faz uma conversão de
+long para int. Não muda o valor; muda o tipo para que ele possa ser
+passado ao método.
+
+  ----------------------------------
+  6. CALCULANDO OS DIAS ADICIONAIS
+  ----------------------------------
+
+long dias = ChronoUnit.DAYS.between( dataAposMeses,
+dataCancelamentoAgendado );
+
+O QUE FAZ: Conta os dias entre a data alcançada pelos meses completos e
+o cancelamento efetivo.
+
+EXEMPLO GERAL: Se a primeira data fosse 10/06 e a segunda 15/06, o
+resultado seria 5 dias.
+
+ATENÇÃO AO CÓDIGO ATUAL: No fluxo atual, dataCancelamentoAgendado é
+calculada como um aniversário mensal. Por isso, dataAposMeses tende a
+ser igual a dataCancelamentoAgendado e dias tende a ser zero.
+
+Se a intenção fosse contar até uma data que não fosse aniversário, o
+resultado poderia ter dias adicionais. Mas o método de agendamento atual
+sempre escolhe um aniversário.
+
+  -----------------------------------------------------------
+  7. DESCOBRINDO O INÍCIO DO CICLO QUE ESTÁ SENDO ENCERRADO
+  -----------------------------------------------------------
+
+LocalDate inicioDoCicloAtual = calcularDataReferenciaMensal( dataInicio,
+(int) meses - 1 );
+
+O QUE FAZ: Volta um aniversário mensal em relação à data do cancelamento
+efetivo, encontrando o início do ciclo mensal que termina no
+cancelamento.
+
+EXEMPLO: Início da assinatura: 10/01/2027 Cancelamento efetivo:
+10/06/2027 meses = 5
+
+A chamada usa 5 - 1 = 4: calcularDataReferenciaMensal(10/01/2027, 4)
+
+Resultado: 10/05/2027.
+
+Portanto, o ciclo que está sendo encerrado vai de 10/05 a 10/06.
+
+POR QUE PRECISAMOS DESSA DATA? Porque precisamos saber a duração
+completa do ciclo para calcular uma proporção diária, caso o cálculo do
+estorno dependa dos dias restantes desse ciclo.
+
+  ----------------------------------
+  8. CALCULANDO A DURAÇÃO DO CICLO
+  ----------------------------------
+
+Atenção: para medir o ciclo que termina em dataCancelamentoAgendado, o
+fim do ciclo deve ser o aniversário de número meses — não meses + 1.
+
+A expressão correta para o fim desse ciclo é:
+
+LocalDate fimDoCicloAtual = calcularDataReferenciaMensal( dataInicio,
+(int) meses );
+
+Depois, a quantidade de dias do ciclo é:
+
+long diasDoCicloAtual = ChronoUnit.DAYS.between( inicioDoCicloAtual,
+fimDoCicloAtual );
+
+EXEMPLO: Início do ciclo: 10/05/2027 Fim do ciclo: 10/06/2027 Duração:
+31 dias.
+
+ERRO A EVITAR: Se usar (int) meses + 1 como fim do ciclo, no exemplo
+encontrará 10/07/2027. Isso mediria de 10/05 a 10/07, ou seja, dois
+ciclos, e não apenas o ciclo atual.
+
+  -----------------------------
+  9. RESUMO: QUEM CHAMA QUEM?
+  -----------------------------
+
+calcularPeriodoRestante() | |– chama calcularDataCancelamentoAgendado()
+| | | |– chama calcularDataReferenciaMensal() | |– chama
+calcularDataReferenciaMensal() para encontrar | a data após os meses
+completos. | |– usa ChronoUnit.MONTHS.between() para contar meses. | |–
+usa ChronoUnit.DAYS.between() para contar dias adicionais. | |– chama
+calcularDataReferenciaMensal() para encontrar | o início e o fim do
+ciclo atual. | |– devolve PeriodoRestante.
+
+calcularDataReferenciaMensal(): Calcula um aniversário mensal a partir
+da data original.
+
+calcularDataCancelamentoAgendado(): Encontra o primeiro aniversário
+igual ou posterior ao pedido de cancelamento.
+
+ChronoUnit.MONTHS.between(): Conta meses completos entre duas datas.
+
+ChronoUnit.DAYS.between(): Conta dias entre duas datas.
+
+PeriodoRestante: Transporta os resultados para o cálculo financeiro
+posterior.
+
+  ----------------------
+  10. EXEMPLO COMPLETO
+  ----------------------
+
+Início da assinatura: 10/01/2027 Solicitação: 22/05/2027 Cancelamento
+efetivo: 10/06/2027 Duração contratada: 12 meses Fim original do
+contrato: 10/01/2028
+
+Meses até o cancelamento: 5 Data após esses meses: 10/06/2027 Dias
+adicionais: 0 Início do ciclo encerrado: 10/05/2027 Fim do ciclo
+encerrado: 10/06/2027 Dias do ciclo: 31
+
+O contrato termina originalmente em 10/01/2028. O acesso termina em
+10/06/2027. Assim, depois do cancelamento efetivo, restam 7 meses de
+contrato.
+
+IMPORTANTE SOBRE O ESCOPO: Este guia explica a finalidade dos cálculos
+de datas e ciclos. A regra financeira exata do estorno — inclusive como
+tratar meses futuros, dias restantes, pagamentos recebidos e eventuais
+taxas — precisa ser definida separadamente antes de transformar esses
+períodos em dinheiro.
