@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;
@@ -318,7 +319,7 @@ public class WebHookService {
 
         if (assinatura.getStatusAssinatura().equals(StatusAssinatura.CANCELADA) &&
                 pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
-            calcularEstorno(pagamentoAsaas, assinatura, estorno);
+            calcularEstorno(pagamentoAsaas, pagamento, assinatura, estorno);
         } else{
             log.error("Não foi possível estornar o dinheiro. A assinatura precisa estar CANCELADA e o pagamento deve ser RECEBIDO." +
                     " Assinatura: {}, Pagamento: {}",
@@ -328,13 +329,26 @@ public class WebHookService {
         }
     }
 
-    public BigDecimal calcularEstorno(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, EstornoRequestDto estorno) {
+    private void validarValorEstorno(Assinatura assinatura, PagamentoWebHookDto pagamento, EstornoRequestDto estorno) {
+        validacaoDaAssinatura(pagamento, assinatura);
+        if(estorno.value().compareTo(pagamento.getValue()) > 0){
+            throw new RegraNegocioException("O estorno ultrapassa o valor da cobrança!");
+        }
+    }
+
+    public BigDecimal calcularEstorno(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamentoWebHookDto, Assinatura assinatura, EstornoRequestDto estorno) {
         if(estaDentroDoPrazoDeSeteDias(assinatura)){
             return assinatura.getValorAssinatura();
+        } else {
+            PeriodoRestante periodo = calcularPeriodoRestante(assinatura);
+            int duracaoMeses = assinatura.getPlano().getQntDeCobrancas();
+            int mesesRestantes = periodo.mesesRestantes();
+            BigDecimal parcela = assinatura.getValorAssinatura().divide(BigDecimal.valueOf(duracaoMeses), 10, RoundingMode.HALF_UP);
+            BigDecimal valorEstorno = parcela.multiply(BigDecimal.valueOf(mesesRestantes)).setScale(2, RoundingMode.HALF_UP);
+            validarValorEstorno(assinatura, pagamentoWebHookDto, estorno);
+            valorEstorno = valorEstorno.min(parcela);
+            return valorEstorno;
         }
-
-
-        return calcularPeriodoRestante(assinatura, periodo);
     }
 
     private boolean estaDentroDoPrazoDeSeteDias(Assinatura assinatura){
@@ -421,7 +435,13 @@ public class WebHookService {
                 dataAposMesesRestantes,
                 dataFimContrato
         );
-
+        return new PeriodoRestante(
+                (int) meses,
+                (int) dias,
+                (int) diasDoCicloAtual,
+                (int) mesesRestantes,
+                (int) diasRestantes
+        );
     }
 
     public void processarPagamentoRecebido(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento) {
