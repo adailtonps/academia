@@ -83,7 +83,6 @@ public class UsuarioService {
     }
 
 
-
     @Transactional
     public AtualizacaoUsuarioResponse atualizarUsuario(Long id_usuario, UsuarioAtualizarDto usuarioAtualizarDto){
         Usuario users = usuarioRepository.findById(id_usuario).orElseThrow(() ->

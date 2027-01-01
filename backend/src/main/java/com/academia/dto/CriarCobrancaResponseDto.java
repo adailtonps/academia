@@ -1,19 +1,17 @@
 package com.academia.dto;
 
 import com.academia.enums.AssinaturaCycle;
-import com.academia.enums.TipoPagamento;
-import com.academia.enums.TipoPlano;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-public record CriarAssinaturaResponseDto(
+public record CriarCobrancaResponseDto(
         String id,
         String customer,
         String billingType,
         BigDecimal value,
-        AssinaturaCycle cycle,
-        LocalDate nextDueDate,
+        LocalDate dueDate,
+        String externalReference,
         String description
 ) {
 }

@@ -8,15 +8,12 @@ import com.academia.dto.*;
 import com.academia.enums.StatusPagamento;
 import com.academia.enums.StatusSincronizacaoAsaas;
 import com.academia.enums.TipoPagamento;
-import com.academia.enums.TipoPlano;
-import com.academia.exception.AssinaturaNaoEncontrada;
 import com.academia.exception.RegraNegocioException;
 import com.academia.repository.AssinaturaRepository;
 import com.academia.repository.PagamentoAsaasRepository;
 import com.academia.repository.UsuarioRepository;
 import com.academia.response.AsaasClient;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,8 +46,8 @@ public class AsaasService {
         return clienteCriado;
     }
 
-    public void removerAssinatura(String assasSubscriptionId){
-        asaasClient.deletarAssinatura(assasSubscriptionId);
+    public void removerAssinatura(String asaasPaymentId){
+        asaasClient.deletarCobranca(asaasPaymentId);
     }
 
     public void criarClienteSeNecessario(Usuario usuario, ClienteRequestDto clienteRequestDto) {
@@ -60,42 +57,41 @@ public class AsaasService {
         criarCliente(usuario, clienteRequestDto);
     }
 
-    public void criarAssinaturaAsaas(Usuario usuario, Assinatura assinatura, TipoPagamento tipoPagamento) {
-        LocalDate nextDueDate = LocalDate.now().plusDays(1);
+    public CriarCobrancaResponseDto criarAssinaturaAsaas(Usuario usuario, Assinatura assinatura) {
+        LocalDate dueDate = LocalDate.now().plusDays(1);
 
-        TipoPlano tipoAssinatura = assinatura.getPlano().getTipoPlano();
+        String externalReference = String.valueOf(assinatura.getId());
 
-        String ciclo = "MONTHLY";
         String billingType = converterTipoPagamento(assinatura.getTipoPagamento());
 
-        CriarAssinaturaRequestDto criarAssinaturaRequestDto = new CriarAssinaturaRequestDto(
+        CriarCobrancaRequestDto criarCobrancaRequestDto = new CriarCobrancaRequestDto(
                 usuario.getAsaasCustomerId(),
                 billingType,
                 assinatura.getValorAssinatura(),
-                ciclo,
-                nextDueDate,
-                assinatura.getDescricao(),
-                assinatura.getPlano().getQntDeCobrancas()
+                dueDate,
+                externalReference,
+                assinatura.getDescricao()
         );
 
-        CriarAssinaturaResponseDto assinaturaCriada = asaasClient.criarAssinatura(criarAssinaturaRequestDto);
-        assinatura.setAsaasSubscriptionId(assinaturaCriada.id());
+        CriarCobrancaResponseDto cobrancaCriada = asaasClient.criarCobranca(criarCobrancaRequestDto);
         assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.SINCRONIZADA);
         assinaturaRepository.save(assinatura);
+        return cobrancaCriada;
     }
 
-    public PagamentoResponseDto buscarPagamentoDaAssinaturaPorId(String sub_id){
+   /* public PagamentoResponseDto buscarPagamentoDaAssinaturaPorId(String sub_id){
         if(sub_id == null){
             throw new AssinaturaNaoEncontrada("Assinatura não encontrada!");
         }
-        RetornarPagamentosDto pagamentosDto = asaasClient.retornarPagamentos(sub_id);
+        RetornarPagamentosDto pagamentosDto = asaasClient.buscarPagamento(sub_id);
         if(pagamentosDto.data().isEmpty()){
             return null;
         }
         PagamentoResponseDto resultado = pagamentosDto.data().getFirst();
         return resultado;
 
-    }
+    }*/
+
 
     private String converterTipoPagamento(TipoPagamento tipoPagamento) {
         return switch (tipoPagamento) {
@@ -148,7 +144,7 @@ public class AsaasService {
         }
     }
 
-    public void converterDadosParaAssinaturaLocal(PagamentoResponseDto pagamento, Assinatura assinatura){
+    public void converterDadosParaAssinaturaLocal(CriarCobrancaResponseDto pagamento, Assinatura assinatura){
         PagamentoAsaas pagamentoAsaas = pagamentoAsaasRepository.findByAsaasPaymentId(
                 pagamento.id()
         ).orElseGet(PagamentoAsaas::new);
@@ -157,9 +153,9 @@ public class AsaasService {
         pagamentoAsaas.setAsaasPaymentId(pagamento.id());
         pagamentoAsaas.setValor(pagamento.value());
         pagamentoAsaas.setDataVencimento(pagamento.dueDate());
-        pagamentoAsaas.setDataPagamento(pagamento.paymentDate());
+        pagamentoAsaas.setDataPagamento(null);
 
-        pagamentoAsaas.setStatusPagamento(converterStatusPagamento(pagamento.status()));
+        pagamentoAsaas.setStatusPagamento(StatusPagamento.PENDENTE);
 
         TipoPagamento tipoPagamento = converterTipoPagamentoLocal(pagamento.billingType());
 

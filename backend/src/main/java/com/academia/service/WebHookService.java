@@ -26,11 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Service
@@ -63,15 +65,21 @@ public class WebHookService {
         }
     }
 
-    public void validacaoDaAssinatura(PagamentoWebHookDto pagamento, Assinatura assinatura) {
-        if (pagamento.getSubscription() == null || assinatura.getAsaasSubscriptionId() == null ||
-                !pagamento.getSubscription().equals(assinatura.getAsaasSubscriptionId())) {
-            throw new RegraNegocioException("Assinaturas não correspondem!");
+    public void validacaoDaAssinatura(
+            PagamentoWebHookDto pagamento,
+            PagamentoAsaas pagamentoAsaas,
+            Assinatura assinatura) {
+        if (pagamento.getAsaasPaymentId() == null ||
+                pagamentoAsaas.getAsaasPaymentId() == null ||
+                !pagamento.getAsaasPaymentId().equals(pagamentoAsaas.getAsaasPaymentId()) ||
+                !Objects.equals(pagamentoAsaas.getAssinatura().getId(), assinatura.getId())) {
+
+            throw new RegraNegocioException("Pagamento e assinatura não correspondem!");
         }
     }
 
-    public boolean renovarAssinatura(PagamentoWebHookDto pagamento, Assinatura assinatura) {
-        validacaoDaAssinatura(pagamento, assinatura);
+    /*public boolean renovarAssinatura(PagamentoWebHookDto pagamento, Assinatura assinatura, PagamentoAsaas pagamentoAsaas) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         estadoPermiteRenovacao(assinatura);
 
         if (assinatura.getDataVencimento() == null) {
@@ -86,7 +94,7 @@ public class WebHookService {
         }
         assinaturaRepository.save(assinatura);
         return true;
-    }
+    }*/
 
     public void estadoPermiteRenovacao(Assinatura assinatura) {
         if (assinatura.getStatusAssinatura().equals(StatusAssinatura.ATIVA) ||
@@ -101,8 +109,7 @@ public class WebHookService {
     }
 
     public boolean ativacaoDaAssinatua(Assinatura assinatura, LocalDate dataPagamento) {
-        if (!assinatura.getStatusAssinatura().equals(StatusAssinatura.PENDENTE) &&
-                !assinatura.getStatusAssinatura().equals(StatusAssinatura.VENCIDA) &&
+        if (!assinatura.getStatusAssinatura().equals(StatusAssinatura.VENCIDA) &&
                 !assinatura.getStatusAssinatura().equals(StatusAssinatura.EXPIRADA)) {
             log.warn(
                     "Assinatura {} não pode ser ativada. Status atual: {}",
@@ -112,15 +119,15 @@ public class WebHookService {
             return false;
         }
         assinatura.setDataInicio(dataPagamento);
-        assinatura.setDataVencimento(dataPagamento.plusMonths(1));
+        assinatura.setDataVencimento(dataPagamento.plusMonths(assinatura.getPlano().getDuracaoEmDias()));
         assinatura.setStatusAssinatura(StatusAssinatura.ATIVA);
         assinaturaRepository.save(assinatura);
         log.info("Assinatura {} ativada com sucesso!", assinatura.getId());
         return true;
     }
 
-    public void processarProximosPagamentos(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamentoWebHookDto) {
-        validacaoDaAssinatura(pagamentoWebHookDto, assinatura);
+    /*public void processarProximosPagamentos(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamentoWebHookDto) {
+        validacaoDaAssinatura(pagamentoWebHookDto, pagamentoAsaas, assinatura);
 
         if (pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
             log.warn("Pagamento já processado. Evento ignorado.");
@@ -133,10 +140,10 @@ public class WebHookService {
         pagamentoAsaas.setStatusPagamento(StatusPagamento.RECEBIDO);
         pagamentoAsaas.setDataPagamento(pagamentoWebHookDto.getPaymentDate());
         pagamentoAsaasRepository.save(pagamentoAsaas);
-    }
+    }*/
 
-    public void atualizarValidadeEStatusAssinatura(Assinatura assinatura, PagamentoWebHookDto pagamentoWebHookDto) {
-        validacaoDaAssinatura(pagamentoWebHookDto, assinatura);
+    public void atualizarValidadeEStatusAssinatura(Assinatura assinatura, PagamentoWebHookDto pagamentoWebHookDto, PagamentoAsaas pagamentoAsaas) {
+        validacaoDaAssinatura(pagamentoWebHookDto, pagamentoAsaas, assinatura);
 
         switch (assinatura.getStatusAssinatura()) {
             case PENDENTE:
@@ -175,7 +182,7 @@ public class WebHookService {
     }
 
     public void confirmarPagamento(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
 
         if (pagamento.getValue().compareTo(pagamentoAsaas.getValor()) != 0) {
             log.warn("Valor divergente no pagamento {}", pagamento.getAsaasPaymentId());
@@ -194,8 +201,8 @@ public class WebHookService {
     }
 
     public void validarPagamentoRecebido(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento) {
-        Assinatura assinatura = assinaturaRepository.findByAsaasSubscriptionId(pagamento.getSubscription());
-        validacaoDaAssinatura(pagamento, assinatura);
+        Assinatura assinatura = pagamentoAsaas.getAssinatura();
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         if (pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.PENDENTE)) {
             log.warn("Esse pagamento já foi recebido. Status atual: {}",
                     pagamentoAsaas.getStatusPagamento());
@@ -252,43 +259,45 @@ public class WebHookService {
                 break;
 
             case ATIVA, VENCIDA:
-                boolean renovarAssinatura = renovarAssinatura(pagamento, assinatura);
-                if (renovarAssinatura) {
-                    log.info("Assinatura renovada. ID: {}",
-                            assinatura.getId());
-                }
+                log.info("Pagamento recebido para assinatura com status {}. ID: {}",
+                        assinatura.getStatusAssinatura(),
+                        assinatura.getId());
                 break;
 
             case CANCELADA:
                 log.info("Pagamento recebido, mas a assinatura está cancelada! {}",
                         assinatura.getId());
                 break;
+
+            default:
+                log.warn("Pagamento recebido, mas a assinatura possui um status incompatível. ID: {}, Status: {}",
+                        assinatura.getId(),
+                        assinatura.getStatusAssinatura());
+                break;
         }
         assinaturaRepository.save(assinatura);
     }
 
     private void solicitarCancelamentoAssinatura(Assinatura assinatura, PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento,assinatura);
-        Assinatura assinaturaEncontrada = assinaturaRepository.findByAsaasSubscriptionId(assinatura.getAsaasSubscriptionId());
-        if (assinaturaEncontrada == null) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
+        if (assinatura == null) {
             throw new RegraNegocioException("Assinatura não encontrada!");
         }
-        if (assinaturaEncontrada.getStatusAssinatura().equals(StatusAssinatura.ATIVA) &&
+        if (assinatura.getStatusAssinatura().equals(StatusAssinatura.ATIVA) &&
                 pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
-
-            assinaturaEncontrada.setDataSolicitacaoCancelamento(LocalDate.now());
-            assinaturaEncontrada.setDataCancelamentoAgendado(assinatura.getDataCancelamento());
-            assinaturaEncontrada.setProcessoEstorno(ProcessoEstorno.PROCESSANDO);
-            assinaturaRepository.save(assinaturaEncontrada);
+            assinatura.setDataSolicitacaoCancelamento(LocalDate.now());
+            assinatura.setDataCancelamentoAgendado(assinatura.getDataCancelamento());
+            assinatura.setProcessoEstorno(ProcessoEstorno.PROCESSANDO);
+            assinaturaRepository.save(assinatura);
         } else {
             log.error("Não é possível cancelar a assinatura! É necessário a assinatura estar ativa e o pagamento recebido. Assinatura: {} / Pagamento: {}",
-                    assinaturaEncontrada.getAsaasSubscriptionId(),
+                    assinatura.getId(),
                     pagamento.getAsaasPaymentId());
             throw new RegraNegocioException("Não é possível cancelar a assinatura! É necessário a assinatura estar ativa e o pagamento recebido");
         }
-    }}
+    }
 
-    /*@Scheduled(fixedRate = 60000)
+    @Scheduled(fixedRate = 60000)
     public void alterarStatusAssinatura() {
         List<Assinatura> assinaturasDoBanco = assinaturaRepository.findByStatusAssinaturaAndProcessoEstorno(
                 StatusAssinatura.ATIVA,
@@ -298,7 +307,7 @@ public class WebHookService {
         for (Assinatura assinatura : assinaturasDoBanco) {
             if (assinatura.getDataSolicitacaoCancelamento().isEqual(assinatura.getDataCancelamentoAgendado())) {
                 assinatura.setStatusAssinatura(StatusAssinatura.CANCELADA);
-                extornarDinheiroAssinaturaCancelada();
+                //extornarDinheiroAssinaturaCancelada();
                 assinaturaRepository.save(assinatura);
                 log.info("Assinatura cancelada com sucesso! Para acessar a academia novamente contrate um novo plano.");
             }
@@ -307,7 +316,7 @@ public class WebHookService {
 
     //fazer extorno do dinheiro, só quando a assinatura estiver cancelada e o pagamento for recebido
     public void extornarDinheiroAssinaturaCancelada(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento, Assinatura assinatura, EstornoRequestDto estorno) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento,pagamentoAsaas, assinatura);
 
         if(!pagamentoAsaas.getAssinatura().equals(assinatura.getId())){
             log.error("ID da Assinatura: {}, ID da Assinatura na tabela de Pagamentos: {}",
@@ -332,9 +341,12 @@ public class WebHookService {
         if(estaDentroDoPrazoDeSeteDias(assinatura)){
             return assinatura.getValorAssinatura();
         }
+        PeriodoRestante periodo = calcularPeriodoRestante(assinatura);
 
+        BigDecimal valorMensal = assinatura.getValorAssinatura().divide(BigDecimal.valueOf(periodo.meses()), 2, RoundingMode.HALF_UP);
 
-        return calcularPeriodoRestante(assinatura, periodo);
+        BigDecimal valorASerEstornado = valorMensal.multiply(BigDecimal.valueOf(periodo.mesesRestantes()));
+        return valorASerEstornado;
     }
 
     private boolean estaDentroDoPrazoDeSeteDias(Assinatura assinatura){
@@ -370,7 +382,12 @@ public class WebHookService {
     private PeriodoRestante calcularPeriodoRestante(Assinatura assinatura){
         LocalDate dataInicio = assinatura.getDataInicio();
         LocalDate dataSolicitacao =  assinatura.getDataSolicitacaoCancelamento();
-        int duracaoMeses = assinatura.getPlano().getQntDeCobrancas();
+        LocalDate fim = dataInicio.plusDays(assinatura.getPlano().getDuracaoEmDias());
+
+        long duracaoMeses = ChronoUnit.MONTHS.between(
+              dataInicio,
+              fim
+        );
         LocalDate dataCancelamentoAgendado = calcularDataCancelamentoAgendado(dataInicio, dataSolicitacao);
 
         long meses = ChronoUnit.MONTHS.between(
@@ -383,13 +400,37 @@ public class WebHookService {
                 dataSolicitacao
         );
 
-        LocalDate dataAposMeses = calcularDataReferenciaMensal(
+        LocalDate dataFinalMesesUtilizados = calcularDataReferenciaMensal(
                 dataInicio,
                 (int) meses
         );
+
+        LocalDate dataFimContrato = dataInicio.plusDays(
+                assinatura.getPlano().getDuracaoEmDias()
+        );
+
+        long mesesRestantes = ChronoUnit.MONTHS.between(
+                dataCancelamentoAgendado,
+                dataFimContrato
+        );
+
         long dias = ChronoUnit.DAYS.between(
-                dataAposMeses,
+                dataFinalMesesUtilizados,
                 dataCancelamentoAgendado
+        );
+
+        long mesesUtilizados = ChronoUnit.MONTHS.between(
+                dataInicio,
+                dataCancelamentoAgendado
+        );
+
+        LocalDate dataFinalMesesCompletos = dataCancelamentoAgendado.plusMonths(
+                mesesRestantes
+        );
+
+        long diasRestantes = ChronoUnit.DAYS.between(
+                dataFinalMesesCompletos,
+                dataFimContrato
         );
 
         LocalDate inicioDoCicloAtual = calcularDataReferenciaMensal(
@@ -402,30 +443,17 @@ public class WebHookService {
                 calcularDataReferenciaMensal(dataInicio, (int) meses)
         );
 
-        LocalDate dataFimContrato  = calcularDataReferenciaMensal(
-                dataInicio,
-                duracaoMeses
+        return new PeriodoRestante(
+                (int) meses,
+                (int) dias,
+                (int) diasDoCicloAtual,
+                (int) mesesRestantes,
+                (int) diasRestantes
         );
-
-        long mesesRestantes = ChronoUnit.MONTHS.between(
-                dataCancelamentoAgendado,
-                dataFimContrato
-        );
-
-        LocalDate dataAposMesesRestantes = calcularDataReferenciaMensal(
-                dataInicio,
-                (int) (meses + mesesRestantes)
-        );
-
-        long diasRestantes = ChronoUnit.DAYS.between(
-                dataAposMesesRestantes,
-                dataFimContrato
-        );
-
     }
 
     public void processarPagamentoRecebido(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento) {
-        Assinatura assinatura = assinaturaRepository.findByAsaasSubscriptionId(pagamento.getSubscription());
+        Assinatura assinatura = pagamentoAsaas.getAssinatura();
 
         if (assinatura == null) {
             log.warn("Assinatura não encontrada. {}",
@@ -438,7 +466,7 @@ public class WebHookService {
     }
 
     public void processarPagamentoVencido(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         if (pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.VENCIDO)) {
             log.warn("Pagamento já está VENCIDO. Evento ignorado");
             return;
@@ -455,7 +483,7 @@ public class WebHookService {
     }
 
     public void processarPagamentoDeletado(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         if (pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.CANCELADO)) {
             log.info("Esse pedido já está CANCELADO. Evento ignorado");
         }
@@ -471,20 +499,20 @@ public class WebHookService {
         }
     }
 
-    public void processarFalhaCapturaCartao(Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+    public void processarFalhaCapturaCartao(Assinatura assinatura, PagamentoWebHookDto pagamento,PagamentoAsaas pagamentoAsaas) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
 
         log.warn("Captura do cartão recusada para o pagamento {}",
                 pagamento.getAsaasPaymentId());
     }
 
-    public void processarPagamentoEstaSendoEstornado(Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+    public void processarPagamentoEstaSendoEstornado(Assinatura assinatura, PagamentoWebHookDto pagamento, PagamentoAsaas pagamentoAsaas) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         log.info("O pagamento está sendo estornado {}", pagamento.getAsaasPaymentId());
     }
 
     public void processarPagamentoEstornado(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         //o que faz com a assinatura depois que extornar?
         if (pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.ESTORNADO)) {
             log.info("Pagamento já está ESTORNADO. Evento ignorado");
@@ -502,12 +530,12 @@ public class WebHookService {
     }
 
     public void processarPagamentoEstornoRecusado(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
-        validacaoDaAssinatura(pagamento, assinatura);
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
         log.warn("Estorno recusado para o pagamento {}", pagamentoAsaas.getAsaasPaymentId());
     }
 
-    public void registrarNovasCobrancasAssinatura(PagamentoWebHookDto pagamento, Assinatura assinatura) {
-        validacaoDaAssinatura(pagamento, assinatura);
+    /*public void registrarNovasCobrancasAssinatura(PagamentoWebHookDto pagamento, Assinatura assinatura, PagamentoAsaas pagamentoAsaas) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
 
         boolean pagamentoRecebido = pagamentoAsaasRepository.existsByAsaasPaymentId(pagamento.getAsaasPaymentId());
 
@@ -527,7 +555,7 @@ public class WebHookService {
 
             pagamentoAsaasRepository.save(novaCobranca);
         }
-    }
+    }*/
 
     @Transactional
     public void receberPagamentoDoAsaas(WebHookAsaasDto webHookAsaasDto) {
@@ -549,19 +577,9 @@ public class WebHookService {
 
         Optional<PagamentoAsaas> pagamentoAsaasOptional = pagamentoAsaasRepository.findByAsaasPaymentId(pagamento.getAsaasPaymentId());
 
-        Assinatura assinatura = assinaturaRepository.findByAsaasSubscriptionId(webHookAsaasDto.payment().getSubscription());
-
-        if (pagamentoAsaasOptional.isEmpty()) {
-            if (evento.equals("PAYMENT_CREATED")) {
-                registrarNovasCobrancasAssinatura(pagamento, assinatura);
-                return;
-            }
-            ;
-            log.warn("Pagamento não encontrado para o evento: {}", evento);
-            return;
-        }
-
         PagamentoAsaas pagamentoAsaas = pagamentoAsaasOptional.get();
+
+        Assinatura assinatura = pagamentoAsaas.getAssinatura();
 
         switch (evento) {
             case "PAYMENT_CONFIRMED":
@@ -570,7 +588,6 @@ public class WebHookService {
 
             case "PAYMENT_RECEIVED":
                 processarPagamentoRecebido(pagamentoAsaas, pagamento);
-                processarProximosPagamentos(pagamentoAsaas, pagamentoAsaas.getAssinatura(), pagamento);
                 break;
 
             case "PAYMENT_OVERDUE":
@@ -582,11 +599,11 @@ public class WebHookService {
                 break;
 
             case "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED":
-                processarFalhaCapturaCartao(pagamentoAsaas.getAssinatura(), pagamento);
+                processarFalhaCapturaCartao(pagamentoAsaas.getAssinatura(), pagamento, pagamentoAsaas);
                 break;
 
             case "PAYMENT_REFUND_IN_PROGRESS":
-                processarPagamentoEstaSendoEstornado(pagamentoAsaas.getAssinatura(), pagamento);
+                processarPagamentoEstaSendoEstornado(pagamentoAsaas.getAssinatura(), pagamento, pagamentoAsaas);
                 break;
 
             case "PAYMENT_REFUNDED":
@@ -601,5 +618,5 @@ public class WebHookService {
                 log.info("Erro! Tente selecionar a assinatura novamente!");
                 break;
         }
-    }
-*/
+    }}
+

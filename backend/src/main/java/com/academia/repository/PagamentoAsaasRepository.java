@@ -11,5 +11,5 @@ public interface PagamentoAsaasRepository extends JpaRepository<PagamentoAsaas, 
     Optional<PagamentoAsaas> findByAsaasPaymentId(String id);
     boolean existsByAssinaturaAndStatusPagamento(Assinatura assinatura, StatusPagamento statusPagamento);
     boolean existsByAsaasPaymentId(String id);
-
+    Optional<PagamentoAsaas> findFirstByAssinaturaOrderByIdDesc(Assinatura assinatura);
 }

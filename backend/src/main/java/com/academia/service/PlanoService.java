@@ -1,6 +1,7 @@
 package com.academia.service;
 
 import com.academia.domain.Assinatura;
+import com.academia.domain.PagamentoAsaas;
 import com.academia.domain.Plano;
 import com.academia.domain.Usuario;
 import com.academia.dto.*;
@@ -11,14 +12,17 @@ import com.academia.repository.AssinaturaRepository;
 import com.academia.repository.PagamentoAsaasRepository;
 import com.academia.repository.PlanoRepository;
 import com.academia.repository.UsuarioRepository;
+import com.academia.response.AsaasClient;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +31,7 @@ public class PlanoService {
     private final UsuarioRepository usuarioRepository;
     private final AssinaturaRepository assinaturaRepository;
     private final AsaasService asaasService;
+    private final AsaasClient asaasClient;
     private final AssinaturaServiceLocal assinaturaServiceLocal;
     private final PagamentoAsaasRepository pagamentoAsaasRepository;
 
@@ -97,7 +102,7 @@ public class PlanoService {
         }
     }
 
-    public PagamentoResponseDto escolherPlano(Long idPlano, Usuario usuario, ClienteRequestDto clienteRequestDto, TipoPagamento tipoPagamento) {
+    public CriarCobrancaResponseDto escolherPlano(Long idPlano, Usuario usuario, ClienteRequestDto clienteRequestDto, TipoPagamento tipoPagamento) {
         Plano plano = buscarPlanoOuFalhar(idPlano);
         validarElegibilidadeDaAssinatura(usuario);
         planoEstaAtivoOuDesativado(idPlano);
@@ -106,14 +111,9 @@ public class PlanoService {
         Assinatura assinaturaLocal = assinaturaServiceLocal.criarAssinaturaLocal(usuario, plano, tipoPagamento);
 
         asaasService.criarClienteSeNecessario(usuario, clienteRequestDto);
-        asaasService.criarAssinaturaAsaas(usuario, assinaturaLocal, tipoPagamento);
-
-        PagamentoResponseDto pagamentoPrimeiro = asaasService.buscarPagamentoDaAssinaturaPorId(assinaturaLocal.getAsaasSubscriptionId());
-
-        if (pagamentoPrimeiro != null) {
-            asaasService.converterDadosParaAssinaturaLocal(pagamentoPrimeiro, assinaturaLocal);
-        }
-        return pagamentoPrimeiro;
+        CriarCobrancaResponseDto cobranca = asaasService.criarAssinaturaAsaas(usuario, assinaturaLocal);
+        asaasService.converterDadosParaAssinaturaLocal(cobranca, assinaturaLocal);
+        return cobranca;
     }
 
     private Plano buscarPlanoOuFalhar(Long idPlano) {
@@ -175,13 +175,34 @@ public class PlanoService {
                 dataHoraAgora
         );
         for (Assinatura assinatura : assinaturasPendentes) {
-            assinatura.setStatusAssinatura(StatusAssinatura.EXPIRADA);
-            assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.NAO_SINCRONIZADO);
-            assinaturaRepository.save(assinatura);
+            Optional<PagamentoAsaas> pagamentoEncontrado = pagamentoAsaasRepository.findFirstByAssinaturaOrderByIdDesc(assinatura);
+            if(pagamentoEncontrado.isEmpty()){
+                log.error("Assinatura {} não possui pagamento associado!",
+                        assinatura.getId());
+                continue;
+            }
 
+            PagamentoAsaas pagamentoAsaas = pagamentoEncontrado.get();
+            PagamentoResponseDto pagamentoResponseDto = asaasClient.buscarPagamento(pagamentoAsaas.getAsaasPaymentId());
+            StatusPagamento statusAsaas = asaasService.converterStatusPagamento(pagamentoResponseDto.status());
+
+            if (statusAsaas != StatusPagamento.PENDENTE){
+                log.warn("Cobrança {} não pode ser removida. Status atual do Asaas: {}",
+                        pagamentoAsaas.getAsaasPaymentId(), statusAsaas);
+                continue;
+            }
+
+            asaasClient.deletarCobranca(pagamentoAsaas.getAsaasPaymentId());
+
+            pagamentoAsaas.setStatusPagamento(statusAsaas);
+
+            assinatura.setStatusAssinatura(StatusAssinatura.EXPIRADA);
+            assinatura.setStatusSincronizacaoAsaas(StatusSincronizacaoAsaas.SINCRONIZADA);
+            assinaturaRepository.save(assinatura);
+            pagamentoAsaasRepository.save(pagamentoAsaas);
             log.info(
                     "Assinatura {} removida do banco com sucesso",
-                    assinatura.getAsaasSubscriptionId()
+                    assinatura.getId()
             );
         }
     }
