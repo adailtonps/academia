@@ -5,6 +5,7 @@ public record PeriodoRestante(
         int dias,
         int diasDoCicloAtual,
         int mesesRestantes,
-        int diasRestantes
+        int diasRestantes,
+        int duracaoMeses
 ) {
 }

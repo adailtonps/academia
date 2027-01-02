@@ -4,6 +4,6 @@ public enum ProcessoEstorno {
     ESTORNADO,
     PROCESSANDO,
     ERRO,
-    NAO_SOLICITADO
-
+    NAO_SOLICITADO,
+    ESTORNO_PENDENTE
 }

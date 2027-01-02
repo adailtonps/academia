@@ -2,10 +2,7 @@ package com.academia.service;
 
 import com.academia.domain.Assinatura;
 import com.academia.domain.PagamentoAsaas;
-import com.academia.dto.EstornoRequestDto;
-import com.academia.dto.PagamentoWebHookDto;
-import com.academia.dto.PeriodoRestante;
-import com.academia.dto.WebHookAsaasDto;
+import com.academia.dto.*;
 import com.academia.enums.ProcessoEstorno;
 import com.academia.enums.StatusAssinatura;
 import com.academia.enums.StatusPagamento;
@@ -119,7 +116,7 @@ public class WebHookService {
             return false;
         }
         assinatura.setDataInicio(dataPagamento);
-        assinatura.setDataVencimento(dataPagamento.plusMonths(assinatura.getPlano().getDuracaoEmDias()));
+        assinatura.setDataVencimento(dataPagamento.plusDays(assinatura.getPlano().getDuracaoEmDias()));
         assinatura.setStatusAssinatura(StatusAssinatura.ATIVA);
         assinaturaRepository.save(assinatura);
         log.info("Assinatura {} ativada com sucesso!", assinatura.getId());
@@ -305,9 +302,9 @@ public class WebHookService {
         );
 
         for (Assinatura assinatura : assinaturasDoBanco) {
-            if (assinatura.getDataSolicitacaoCancelamento().isEqual(assinatura.getDataCancelamentoAgendado())) {
+            if (!LocalDate.now().isBefore(assinatura.getDataSolicitacaoCancelamento())) {
                 assinatura.setStatusAssinatura(StatusAssinatura.CANCELADA);
-                //extornarDinheiroAssinaturaCancelada();
+                extornarDinheiroAssinaturaCancelada(assinatura.getPagamentos(), assinatura);
                 assinaturaRepository.save(assinatura);
                 log.info("Assinatura cancelada com sucesso! Para acessar a academia novamente contrate um novo plano.");
             }
@@ -315,38 +312,89 @@ public class WebHookService {
     }
 
     //fazer extorno do dinheiro, só quando a assinatura estiver cancelada e o pagamento for recebido
-    public void extornarDinheiroAssinaturaCancelada(PagamentoAsaas pagamentoAsaas, PagamentoWebHookDto pagamento, Assinatura assinatura, EstornoRequestDto estorno) {
-        validacaoDaAssinatura(pagamento,pagamentoAsaas, assinatura);
-
-        if(!pagamentoAsaas.getAssinatura().equals(assinatura.getId())){
+    public EstornoResponseDto extornarDinheiroAssinaturaCancelada(PagamentoAsaas pagamentoAsaas, Assinatura assinatura) {
+        if ( pagamentoAsaas.getAsaasPaymentId() == null){
+            throw new RegraNegocioException("Pagamento não existe!");
+        }
+        if(!Objects.equals(pagamentoAsaas.getAssinatura().getId(),
+                assinatura.getId())){
             log.error("ID da Assinatura: {}, ID da Assinatura na tabela de Pagamentos: {}",
                     assinatura.getId(),
-                    pagamentoAsaas.getAssinatura());
+                    pagamentoAsaas.getAssinatura().getId());
             throw new RegraNegocioException("Pagamento não condiz com a assinatura.");
+        }
+
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.ESTORNO_PENDENTE) ||
+        pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.ESTORNADO)) {
+            throw new RegraNegocioException("Você já tem um processo de estorno em andamento");
         }
 
         if (assinatura.getStatusAssinatura().equals(StatusAssinatura.CANCELADA) &&
                 pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.RECEBIDO)) {
-            calcularEstorno(pagamentoAsaas, assinatura, estorno);
+            BigDecimal valorCalculado = calcularEstorno(assinatura);
+            EstornoRequestDto estornoRequestDto = new EstornoRequestDto(valorCalculado,
+                    "Estorno referente ao cancelamento da assinatura.");
+
+            EstornoResponseDto resposta = asaasClient.estornarPagamento(
+                    pagamentoAsaas.getAsaasPaymentId(),
+                    estornoRequestDto);
+
+            pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNO_PENDENTE);
+            pagamentoAsaasRepository.save(pagamentoAsaas);
+
+            return resposta;
+
         } else{
             log.error("Não foi possível estornar o dinheiro. A assinatura precisa estar CANCELADA e o pagamento deve ser RECEBIDO." +
                     " Assinatura: {}, Pagamento: {}",
                     assinatura.getStatusAssinatura(),
-                    pagamento.getStatus());
+                    pagamentoAsaas.getStatusPagamento());
             throw new RegraNegocioException("Não foi possível estornar o dinheiro. A assinatura precisa estar CANCELADA e o pagamento deve ser RECEBIDO.");
         }
     }
 
-    public BigDecimal calcularEstorno(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, EstornoRequestDto estorno) {
+    public BigDecimal calcularEstorno(Assinatura assinatura) {
         if(estaDentroDoPrazoDeSeteDias(assinatura)){
             return assinatura.getValorAssinatura();
         }
         PeriodoRestante periodo = calcularPeriodoRestante(assinatura);
 
-        BigDecimal valorMensal = assinatura.getValorAssinatura().divide(BigDecimal.valueOf(periodo.meses()), 2, RoundingMode.HALF_UP);
+        BigDecimal valorMensal = assinatura.getValorAssinatura().divide(BigDecimal.valueOf(periodo.duracaoMeses()), 2, RoundingMode.HALF_UP);
 
         BigDecimal valorASerEstornado = valorMensal.multiply(BigDecimal.valueOf(periodo.mesesRestantes()));
         return valorASerEstornado;
+    }
+
+    public void atualizarStatusDeEstorno(PagamentoAsaas pagamentoAsaas, Assinatura assinatura, PagamentoWebHookDto pagamento) {
+        validacaoDaAssinatura(pagamento, pagamentoAsaas, assinatura);
+
+        if(pagamentoAsaas.getStatusPagamento().equals(StatusPagamento.ESTORNO_PENDENTE)){
+            switch (pagamento.getStatus()) {
+                case "PAYMENT_REFUNDED":
+                    pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNADO);
+                    log.info("Pagamento estornado! Em breve você receberá seu dinheiro.");
+                    pagamentoAsaasRepository.save(pagamentoAsaas);
+                    break;
+
+                case "PAYMENT_REFUND_IN_PROGRESS":
+                    log.info("Estorno em processamento. ID do pagamento: {}",
+                            pagamentoAsaas.getAsaasPaymentId());
+                    break;
+
+                case "PAYMENT_PARTIALLY_REFUNDED":
+                    pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNO_PARCIAL);
+                    log.info("Estorno do pagamento pendente! Saldo ainda não estornado. ");
+                    pagamentoAsaasRepository.save(pagamentoAsaas);
+                    break;
+
+                case "PAYMENT_REFUND_DENIED":
+                    log.warn("Estorno cancelado! ID do pagamento: {}",
+                            pagamentoAsaas.getAsaasPaymentId());
+                    pagamentoAsaas.setStatusPagamento(StatusPagamento.ESTORNO_NEGADO);
+                    pagamentoAsaasRepository.save(pagamentoAsaas);
+                    break;
+            }
+        }
     }
 
     private boolean estaDentroDoPrazoDeSeteDias(Assinatura assinatura){
@@ -448,7 +496,8 @@ public class WebHookService {
                 (int) dias,
                 (int) diasDoCicloAtual,
                 (int) mesesRestantes,
-                (int) diasRestantes
+                (int) diasRestantes,
+                (int) duracaoMeses
         );
     }
 
@@ -603,15 +652,14 @@ public class WebHookService {
                 break;
 
             case "PAYMENT_REFUND_IN_PROGRESS":
-                processarPagamentoEstaSendoEstornado(pagamentoAsaas.getAssinatura(), pagamento, pagamentoAsaas);
-                break;
-
             case "PAYMENT_REFUNDED":
-                processarPagamentoEstornado(pagamentoAsaas, pagamentoAsaas.getAssinatura(), pagamento);
-                break;
-
             case "PAYMENT_REFUND_DENIED":
-                processarPagamentoEstornoRecusado(pagamentoAsaas, pagamentoAsaas.getAssinatura(), pagamento);
+            case "PAYMENT_PARTIALLY_REFUNDED":
+                atualizarStatusDeEstorno(
+                        pagamentoAsaas,
+                        assinatura,
+                        pagamento
+                );
                 break;
 
             default:
